@@ -1,0 +1,101 @@
+# carry-on
+
+A Claude Code skill for handing a coding session off without leaving work behind.
+
+When a session closes with work still open, that work ends up where nobody looks: uncommitted files
+in a git worktree, commits on a branch the server never received, a question still waiting for an
+answer. It goes stale against a moving main branch, or a later session redoes it and the two collide.
+Each of those items is usually one command away from being seen. carry-on runs the commands, checks
+that every open item is recorded somewhere durable, and only then writes the handoff note.
+
+It never commits, pushes, archives, deletes or discards anything. Those stay questions for you.
+
+## What it does
+
+1. **Refuses to hand off mid-motion:** while a background run the session started is still going,
+   or a file is half-written.
+2. **Measures what is open** with `session_inventory.py` (read-only):
+   - uncommitted files in the main checkout and in every `git worktree`, with build output counted
+     separately;
+   - stashes;
+   - branches with commits not on main, and whether the **server** has them (`git ls-remote`, not
+     cached remote refs);
+   - build and test processes running on the machine;
+   - optional: a review-status command and a status file of review items, listing the items whose
+     next owner is the agent or the human;
+   - optional: a release gate (ledgers checked by a verifier that prints JSON, plus any command that
+     prints a value to compare);
+   - optional: ledger table rows added, removed or changed since today's first backup;
+   - coverage hints: whether each worktree or branch with open work is named in the plan, the
+     continuation file or other files you list.
+3. **Attributes each item** to this session, another live session, or nobody.
+4. **Checks each item is carried:** by a line in the plan, a ledger row whose status was read just
+   now, or a copy saved outside its worktree (a patch or bundle with a SHA-256, checked against the
+   worktree's file list).
+5. **Prepends a short dated block** to your continuation file that points to the plan instead of
+   restating it, then runs the file's lint if you have one.
+6. **Names the next session** from a pattern such as `MyApp {number}{letter}` (3a, 3b ... 3z, 4a).
+7. **Asks you** about anything that would close or remove something.
+
+## Install
+
+```bash
+git clone https://github.com/Terryc21/carry-on.git
+ln -s "$PWD/carry-on/skills/carry-on" ~/.claude/skills/carry-on
+```
+
+Then add a config to each project (next section). Python 3.9 or later and git are the only
+requirements.
+
+## Configure a project
+
+Copy `skills/carry-on/config.example.json` to `.carry-on.json` (or `.claude/carry-on.json`) at the
+project root and edit it. The script looks for `--config`, then `$CARRY_ON_CONFIG`, then those two
+names walking up from the current directory. Relative paths resolve against the config file's folder;
+`~` is expanded.
+
+| Key | Required | What it is |
+|---|---|---|
+| `git_root` | yes | The repository root. |
+| `subdir` | no | The project's folder inside the repo, when the repo holds more than the project. Used only for grouping file paths. |
+| `main_branch`, `remote` | no | Default `main`, `origin`. |
+| `agent_name`, `human_name`, `reviewer_names` | no | Names as they appear in your review status file's "Next owner" lines. |
+| `session_title_pattern` | no | For example `"MyApp {number}{letter}"`. |
+| `plan_glob` | no | The newest matching file is "the plan". |
+| `continuation_file`, `continuation_lint` | no | The handoff note file, and a command (list of strings) that lints it. |
+| `safe_copy_dir` | no | Where patches and bundles of uncarried work are saved. |
+| `ledgers` | no | `dir`, `gate` (ledgers run through `verifier`), `diff` (ledgers diffed against `<name>.bak*` backups), `verifier`, `verifier_version_file`. The verifier is called as `verifier --file <ledger> --dir <dir>` and must print JSON with `ship_ready` and `this_open`, as [unforget](https://github.com/Terryc21/unforget)'s `verify_ledger.py` does. |
+| `extra_gate_checks` | no | Each: `name`, `command`, `cwd`, `value_regex` (one capture group), `pass_value`, `show_lines_regex`. |
+| `reviews` | no | `status_command` (run and shown; `status_format: "collabo"` parses that tool's status output), `status_file` (a markdown file with a `live_section` of `### item` entries carrying `- **Next owner:** …` lines). |
+| `coverage_sources` | no | `{label: path}` files searched for worktree and branch names. |
+| `processes` | no | `execs` (process names that count as a run), `scripts` (substrings of a command line), `ignore`. |
+| `area_depth2`, `untracked_noise_regex` | no | Grouping and noise tuning. |
+| `project_rules` | no | Short project-specific rules, printed at the top of every report. The skill follows them over its own defaults. |
+
+## Use
+
+In Claude Code: "hand off", "carry on in a new session", or `/carry-on`.
+
+The script runs on its own too:
+
+```bash
+python3 ~/.claude/skills/carry-on/scripts/session_inventory.py          # summary
+python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --json   # for tools
+python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --no-gate
+```
+
+It always exits 0 once it has a valid config (exit 2 means no config or a bad one). It is a report,
+not a gate.
+
+## What it cannot measure
+
+- Which session a running process belongs to. The skill tells them apart by working directory.
+- Half-written files. Only the session that was writing them knows.
+- Gitignored files.
+- Whether a detached worktree's HEAD is on the server (branches are checked; detached HEADs are
+  checked against local main and cached remote refs only).
+- Coverage hints are name mentions, not proof that the work is described.
+
+## Licence
+
+Apache 2.0. See [LICENSE](LICENSE).
