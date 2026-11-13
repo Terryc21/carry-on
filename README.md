@@ -13,7 +13,8 @@ It never commits, pushes, archives, deletes or discards anything. Those stay que
 ## What it does
 
 1. **Refuses to hand off mid-motion:** while a background run the session started is still going,
-   or a file is half-written.
+   or a file is half-written. For a long run whose result lands in a file, you can choose to hand
+   off anyway; the run is recorded as in flight and the next session owns it.
 2. **Measures what is open** with `session_inventory.py` (read-only):
    - uncommitted files in the main checkout and in every `git worktree`, with build output counted
      separately;
@@ -36,7 +37,12 @@ It never commits, pushes, archives, deletes or discards anything. Those stay que
    restating it, then runs the file's lint if you have one.
 6. **Names the next session** from a pattern such as `MyApp {number}{letter}` (3a, 3b ... 3z, 4a),
    and offers to start it with a brief written from the continuation block; you start it with one click.
-7. **Asks you** about anything that would close or remove something.
+   It starts fresh, and in a place where it can see any work you chose not to commit.
+7. **Asks you** about committing the session's own work first, then about anything that would close
+   or remove something.
+8. **Stands down.** The old session stops writing once the handoff is done, even when the new
+   session's progress wakes it. If you take the work back, it adds a line to the continuation file
+   saying so before its next edit.
 
 ## Install
 

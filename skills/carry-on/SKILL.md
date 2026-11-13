@@ -15,7 +15,9 @@ turns "carried" into something checked rather than something remembered.
 worktree, delete a branch, drop a stash, discard a file, change the status of a release-blocking
 ledger row, or send anything to a reviewer. Each is a question for the user, asked once at the end
 (step 7). Finishing and committing work is the session's normal job, done *before* this skill runs,
-under the project's usual rules.
+under the project's usual rules. When it was not done, the skill does not commit it either: it saves
+a checked copy (step 3) and asks (step 7). Once the handoff is written, this session stops writing
+(step 8).
 
 ## Setup: the project config
 
@@ -59,6 +61,17 @@ when it clears:
 The refusal names the run or file and what will finish it, for example "Not handing off: the test
 suite I started at 06:20 is still running (pid 81527); I'll continue when it reports." It is a
 statement, not a question.
+
+**Handing off around a long run, only when the user chooses it.** When the blocker is a run (1), the
+refusal also names one alternative: hand off now and let the next session own the run. Take it only
+on the user's words. The run qualifies only if its result lands somewhere the next session can read
+(a log file, a test result bundle, an exit-status file). A subagent or workflow whose result returns
+only to this session does not qualify: wait for it. Record the run as an open item (pid, working
+directory, start time, what it checks, where its result lands, how to tell it has finished); the
+continuation block's "Carried" list carries it, marked `in flight`. Whether a run survives its session
+being archived is not measured, so step 7 does not offer to archive this session while it is going.
+Half-written files (2) and ledger edits mid-flight (3) have no such exception: finish them first.
+Reverting one is the user's decision.
 
 ⚠️ The script's RUNNING list shows build and test processes on **the whole machine**. Another
 session's run does not block this handoff. Tell them apart by working directory
@@ -152,6 +165,11 @@ appears there, not that every file in it is described. Read the line.
 Then report a table, one row per item: item · owner · carried by (plan line / row ID + status / saved
 copy + SHA-256) · checked how. **An item with an empty "carried by" cell blocks step 4.**
 
+A saved copy protects this session's own uncommitted work from loss; it does not commit it. Mark
+those rows `uncommitted` in the table. Step 7 asks about committing them before anything else, and
+step 6 needs the answer: a next session started in its own new worktree begins from the branch tip
+and does not see uncommitted files.
+
 ## Step 4. Prepend the continuation block
 
 File: `continuation_file` from the config. Read its first block first, every time: the format drifts
@@ -197,6 +215,10 @@ Run `continuation_lint` from the config, if set. Fix an error your block caused 
 does not exist). An error in another session's block is reported, not fixed. Warnings that predate
 this handoff are reported as pre-existing. With no lint configured, say so.
 
+**An error your block caused that you cannot fix blocks steps 6 and 7,** the same way an uncarried
+item blocks step 4: report it in the lint's own words and stop. A next session's brief must not point
+at a block that fails its own lint. An error in another session's block does not block.
+
 ## Step 6. Name the next session
 
 Use `session_title_pattern` from the config, for example `"MyApp {number}{letter}"`. Find the latest
@@ -208,7 +230,8 @@ proposal.
 **Offer to start it, every time.** The handoff ends by offering the next session as something the
 user can start with one click, not as a name they must remember to act on. Write its brief from the
 continuation block (where to start, the verify-first commands, what is waiting on the user, what done
-looks like) and put it to the user as the first option of step 7's question, or, where the host has
+looks like) and put it to the user in step 7's question (after the commit choice, when there is
+one), or, where the host has
 a way to propose a session (in Claude Code's desktop app: `start_session` with
 `initiation: "own_initiative"`, which shows a card the user starts), as that card. Starting it is the
 user's act: never start the session on silence or on a general "go ahead", and skip the offer only
@@ -216,22 +239,67 @@ when the user has already said where the next session runs or that none is wante
 11/13/2026: the earlier wording, "If the user wants it now, offer it", gave no trigger, so handoffs
 ended silent and the user had to type the start request themselves.)*
 
+**How to start it.** Start it fresh, with the brief as its whole context (in Claude Code's desktop
+app, `context: "fresh"`). A handoff usually happens because this conversation has grown long, and a
+fork would carry that length into the new session. Where it runs depends on step 7's commit answer:
+- This session's work is committed, or there was none: follow the project's usual rule for
+  worktrees.
+- This session's uncommitted work remains: a session in its own new worktree will not see it. Either
+  start the next session in this checkout (`use_worktree: false`; step 8 keeps this session from
+  writing to it), or start it in its own worktree with a brief that names the saved copy, its
+  SHA-256, and the commands that check and apply it (`git apply --check`, then `git apply`, then
+  `tar -xzf` for the untracked-files tarball when there is one). Say which in the offer.
+
 ## Step 7. Report, then ask
 
 Report in this order:
-1. Step 0's checks passed, in one line.
+1. Step 0's checks passed, in one line (or the run handed off `in flight`, named).
 2. The carried table (step 3).
 3. The block's header line and the lint result.
 4. The next session's name.
 5. What the script could not measure.
 
-Then put the user's decisions as **one** question with choices. First, whenever the handoff left work
-for a next session: **start the next session now** (step 6), with "later" as its alternative. Then the
-typical ones, each only when the report measured a reason for it:
-- archive this session (and any sessions it started that have finished);
+Then put the user's decisions as **one** question with choices, in this order:
+
+1. **Commit this session's own work,** whenever step 3 marked a row `uncommitted`. Name the worktree
+   and the files. It comes first because the answer decides where the next session can start (step 6).
+2. **Start the next session now** (step 6), whenever the handoff left work for one, with "later" as
+   its alternative.
+3. The typical ones, each only when the report measured a reason for it (list below).
+
+- archive this session (and any sessions it started that have finished). Not while a run handed off
+  `in flight` (step 0) is going. What archiving does to a worktree's files is not measured here, so
+  while this session's uncommitted work lives only in its worktree and a saved copy, say so beside
+  the choice;
 - remove worktrees whose work is on main or saved elsewhere (name each path);
 - delete branches already on main (the script's "leftovers"), or push or bundle ones the server lacks;
 - drop stashes (show `git stash show -p stash@{n} | head` first);
 - status changes for release-blocking ledger rows that this session's evidence supports.
 
 Never act on any of these on silence or on a general "go ahead": each needs the user's words naming it.
+
+## Step 8. After the handoff: this session stands down
+
+Once the block is written and step 7's question is asked, the carried items belong to the next
+session, or, if none is started, to the continuation block. This session stays open until the user
+archives it, and it can still be woken: in Claude Code's desktop app, a session that started another
+gets a turn each time that one finishes a turn, with an invitation to carry on. Being woken is not
+the work coming back.
+
+What this session still does:
+- answers the user's questions;
+- runs a closing action from step 7 that the user names;
+- passes a message to the next session when the user asks.
+
+What it does not do, however it was woken: edit files, start runs, add ledger rows, or take plan
+steps. When a note arrives from the next session, report it in one line and stop.
+
+**Taking the work back** happens only on the user's words ("continue here", "cancel the handoff").
+Then, before the first new edit:
+1. If the next session was started and may be working, ask the user to stop it, or message it to
+   stand down and wait for its reply. Two sessions never write to one worktree.
+2. Prepend a one-line block above the handoff block, with the time from `date`, and run the lint
+   (step 5):
+   `## <date> <time> <zone> · "<this session>": **Handoff of <time> taken back; work continues here.** The block below no longer names the next session; its Carried list stands until the next handoff.`
+
+Without that line, the newest block names a session that never ran, and the next reader trusts it.
