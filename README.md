@@ -34,7 +34,8 @@ It never commits, pushes, archives, deletes or discards anything. Those stay que
    worktree's file list).
 5. **Prepends a short dated block** to your continuation file that points to the plan instead of
    restating it, then runs the file's lint if you have one.
-6. **Names the next session** from a pattern such as `MyApp {number}{letter}` (3a, 3b ... 3z, 4a).
+6. **Names the next session** from a pattern such as `MyApp {number}{letter}` (3a, 3b ... 3z, 4a),
+   and offers to start it with a brief written from the continuation block; you start it with one click.
 7. **Asks you** about anything that would close or remove something.
 
 ## Install

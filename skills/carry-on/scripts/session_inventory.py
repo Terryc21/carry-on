@@ -167,6 +167,19 @@ class Git:
         rc, _, _ = self("merge-base", "--is-ancestor", commit, self.main)
         return rc == 0
 
+    def count(self, rev_range):
+        """Commits in a range, or None when git cannot answer (a missing ref, a typo'd branch name).
+        Never 0 on failure: a failed count must read as UNKNOWN, not as nothing open."""
+        rc, out, _ = self("rev-list", "--count", rev_range)
+        try:
+            return int(out.strip()) if rc == 0 else None
+        except ValueError:
+            return None
+
+    def main_exists(self):
+        rc, _, _ = self("rev-parse", "--verify", "--quiet", f"refs/heads/{self.main}")
+        return rc == 0
+
     def on_cached_remote(self, ref):
         rc, out, _ = self("branch", "-r", "--contains", ref)
         return bool(out.strip()) if rc == 0 else False
@@ -226,18 +239,14 @@ def branches(git, heads):
         name, upstream, sha, subject = (line.split("\t") + ["", "", "", ""])[:4]
         if name == git.main:
             continue
-        _, ahead, _ = git("rev-list", "--count", f"{git.main}..{name}")
-        ahead = int(ahead.strip() or 0)
-        unpushed = None
-        if upstream:
-            _, n, _ = git("rev-list", "--count", f"{upstream}..{name}")
-            unpushed = int(n.strip() or 0)
+        ahead = git.count(f"{git.main}..{name}")
+        unpushed = git.count(f"{upstream}..{name}") if upstream else None
         _, full, _ = git("rev-parse", name)
         server = None if heads is None else ("same commit" if heads.get(name) == full.strip()
                                              else ("different commit" if name in heads else "absent"))
         res.append({"branch": name, "sha": sha, "subject": subject, "ahead_of_main": ahead,
                     "upstream": upstream or None, "unpushed_to_upstream": unpushed,
-                    "on_cached_remote": git.on_cached_remote(name) if ahead else None,
+                    "on_cached_remote": git.on_cached_remote(name) if ahead != 0 else None,
                     "on_server": server})
     return res
 
@@ -245,8 +254,8 @@ def branches(git, heads):
 def git_section(git):
     files, err = git.porcelain(git.root)
     up = f"{git.remote}/{git.main}"
-    _, ahead, _ = git("rev-list", "--count", f"{up}..{git.main}")
-    _, behind, _ = git("rev-list", "--count", f"{git.main}..{up}")
+    ahead = git.count(f"{up}..{git.main}")
+    behind = git.count(f"{git.main}..{up}")
     _, head, _ = git("log", "-1", "--format=%h %s", git.main)
     _, stash, _ = git("stash", "list")
     heads, herr = git.server_heads()
@@ -267,16 +276,15 @@ def git_section(git):
         head_full = w.get("head", "")
         entry["head_on_main"] = git.is_ancestor(head_full) if head_full else None
         if head_full and not entry["head_on_main"]:
-            _, n, _ = git("rev-list", "--count", f"{git.main}..{head_full}")
-            entry["commits_not_on_main"] = int(n.strip() or 0)
+            entry["commits_not_on_main"] = git.count(f"{git.main}..{head_full}")
             entry["head_on_cached_remote"] = git.on_cached_remote(head_full)
         wts.append(entry)
     return {
         "root": str(git.root),
         "main": git.main,
         "head": head.strip(),
-        "main_unpushed_cached": int(ahead.strip() or 0),
-        "main_behind_cached": int(behind.strip() or 0),
+        "main_unpushed_cached": ahead,
+        "main_behind_cached": behind,
         "server_error": herr,
         "server_main_matches_local": (heads.get(git.main) == main_full.strip()) if heads else None,
         "main_uncommitted": files or [],
@@ -582,10 +590,10 @@ def coverage(cfg, gitinfo):
             sources[label] = rp.read_text(encoding="utf-8", errors="replace")
     subjects = []
     for w in gitinfo["worktrees"]:
-        if real(w.get("uncommitted")) or (w.get("commits_not_on_main") or 0) > 0:
+        if real(w.get("uncommitted")) or w.get("head_on_main") is False:
             subjects.append(("worktree", w["path"], [Path(w["path"]).name] + ([w["branch"]] if w.get("branch") else [])))
     for b in gitinfo["branches"]:
-        if b["ahead_of_main"] > 0:
+        if b["ahead_of_main"] != 0:  # None (unknown) counts as open
             subjects.append(("branch", b["branch"], [b["branch"], b["sha"]]))
     hints = []
     for kind, label, needles in subjects:
@@ -596,6 +604,10 @@ def coverage(cfg, gitinfo):
 
 # ---------------------------------------------------------------- output
 
+def n_or_unknown(n):
+    return "UNKNOWN" if n is None else n
+
+
 def human(r, git):
     L = []
     g = r["git"]
@@ -605,7 +617,8 @@ def human(r, git):
         L.append(f"  rule: {rule}")
     L.append("")
     L.append(f"GIT  {g['main']} HEAD {g['head']}")
-    L.append(f"  {g['main']} vs remote (cached refs): {g['main_unpushed_cached']} unpushed, {g['main_behind_cached']} behind")
+    L.append(f"  {g['main']} vs remote (cached refs): {n_or_unknown(g['main_unpushed_cached'])} unpushed, {n_or_unknown(g['main_behind_cached'])} behind"
+             + ("" if g["main_unpushed_cached"] is not None else f"  (no cached {git.remote}/{g['main']} ref)"))
     if g["server_error"]:
         L.append(f"  ! server not reachable ({g['server_error']}): 'server:' lines below are UNKNOWN")
     else:
@@ -632,7 +645,7 @@ def human(r, git):
         if rw:
             flags.append(f"{len(rw)} uncommitted")
         if w.get("head_on_main") is False:
-            flags.append(f"HEAD has {w.get('commits_not_on_main')} commit(s) not on {g['main']}" + ("" if w.get("head_on_cached_remote") else ", no cached remote ref"))
+            flags.append(f"HEAD has {n_or_unknown(w.get('commits_not_on_main'))} commit(s) not on {g['main']}" + ("" if w.get("head_on_cached_remote") else ", no cached remote ref"))
         if w.get("prunable"):
             flags.append(f"prunable: {w['prunable']}")
         tail = ("; ".join(flags) if flags else f"clean, HEAD on {g['main']}") + (f"  (+{noise} untracked build/tool entries)" if noise else "")
@@ -640,14 +653,16 @@ def human(r, git):
         for a, fs in sorted(group(git, rw).items()):
             L.append(f"      {a}: {len(fs)}  " + ", ".join(f"{f['status']} {Path(f['path']).name}" for f in fs[:4]) + (" ..." if len(fs) > 4 else ""))
     L.append("")
-    ahead = [b for b in g["branches"] if b["ahead_of_main"] > 0]
+    # A branch whose count failed (None) is listed as open, never as a leftover: leftovers are
+    # offered for deletion in the handoff, so only a measured 0 qualifies.
+    ahead = [b for b in g["branches"] if b["ahead_of_main"] != 0]
     merged = [b for b in g["branches"] if b["ahead_of_main"] == 0]
     attached = {w.get("branch") for w in g["worktrees"] if w.get("branch")}
     L.append(f"BRANCHES  {len(ahead)} with commits not on {g['main']}; {len(merged)} fully on {g['main']} (leftovers)")
     for b in ahead:
         where = f"server: {b['on_server']}" if b["on_server"] else ("cached remote ref exists" if b["on_cached_remote"] else "no cached remote ref")
-        up = f", {b['unpushed_to_upstream']} unpushed to {b['upstream']}" if b["upstream"] else ""
-        L.append(f"  ! {b['branch']}: {b['ahead_of_main']} commit(s) not on {g['main']}, {where}{up}  ({b['sha']} {b['subject'][:70]})")
+        up = f", {n_or_unknown(b['unpushed_to_upstream'])} unpushed to {b['upstream']}" if b["upstream"] else ""
+        L.append(f"  ! {b['branch']}: {n_or_unknown(b['ahead_of_main'])} commit(s) not on {g['main']}, {where}{up}  ({b['sha']} {b['subject'][:70]})")
     if merged:
         L.append("    leftovers: " + ", ".join(b["branch"] + (" (worktree attached)" if b["branch"] in attached else "") for b in merged))
     L.append("")
@@ -748,6 +763,11 @@ def main():
         print(f"carry-on: bad config {path}: {e}", file=sys.stderr)
         return 2
     git = Git(cfg)
+    if not git.main_exists():
+        print(f"carry-on: bad config {path}: no local branch \"{git.main}\" in {git.root} "
+              f"(set \"main_branch\"; the default is \"main\"). Without it, every branch would "
+              f"read as fully merged.", file=sys.stderr)
+        return 2
     gitinfo = git_section(git)
     r = {
         "project": cfg.get("project", default=git.root.name),

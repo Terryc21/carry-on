@@ -130,13 +130,20 @@ appears there, not that every file in it is described. Read the line.
   git -C "$W" diff HEAD --binary > "$X/$B.patch"                                   # tracked changes
   git -C "$W" ls-files --others --exclude-standard -z \
     | grep -zvE '(^|/)(build|DerivedData|\.build|node_modules|\.claude|dist|\.venv)/|\.log$' \
-    | (cd "$W" && xargs -0 tar -czf "$X/$B-untracked.tgz")                         # new files
-  tar -tzf "$X/$B-untracked.tgz"                                                    # read the list
+    > "$X/$B-untracked.list"                                                        # new files, NUL-separated
+  tr -cd '\0' < "$X/$B-untracked.list" | wc -c                                      # how many: if 0, stop here
+  (cd "$W" && tar -czf "$X/$B-untracked.tgz" --null -T "$X/$B-untracked.list")     # one tar run reads the whole list
+  tar -tzf "$X/$B-untracked.tgz" | wc -l                                            # must equal the count above
   shasum -a 256 "$X/$B.patch" "$X/$B-untracked.tgz"
   ```
   🛑 Keep the `grep -zv` filter. Build folders and tool state are often untracked but not ignored
   inside worktrees: in testing, one worktree listed 49,393 untracked files without the filter and
   exactly one real new file with it. Skip the tarball when the filtered list is empty.
+
+  🛑 Never feed the list to `xargs tar -czf`. xargs splits a long list into batches and runs `tar`
+  once per batch, and each run overwrites the archive: in testing, 6,000 new files produced a
+  tarball holding the last 1,000, with exit status 0. `tar --null -T <list>` reads the whole list in
+  one run. If the two counts differ, the copy is not a carrier; do not go on to step 4.
 - Branch commits the server lacks → `git bundle create "<safe_copy_dir>/<item>-YYYY-MM-DD.bundle" <main>..<branch>`
   and `git bundle verify` it. Do not push the branch; that is a question for the user.
 - A pending question to the user → it goes in the continuation block's "Questions" list (step 4)
@@ -198,7 +205,16 @@ memory and not from the continuation file, which lags. Take the next letter; aft
 goes up and the letter restarts at `a`. With no pattern configured, propose a name and say it is a
 proposal.
 
-Starting that session is not part of the handoff. If the user wants it now, offer it.
+**Offer to start it, every time.** The handoff ends by offering the next session as something the
+user can start with one click, not as a name they must remember to act on. Write its brief from the
+continuation block (where to start, the verify-first commands, what is waiting on the user, what done
+looks like) and put it to the user as the first option of step 7's question, or, where the host has
+a way to propose a session (in Claude Code's desktop app: `start_session` with
+`initiation: "own_initiative"`, which shows a card the user starts), as that card. Starting it is the
+user's act: never start the session on silence or on a general "go ahead", and skip the offer only
+when the user has already said where the next session runs or that none is wanted. *(Added
+11/13/2026: the earlier wording, "If the user wants it now, offer it", gave no trigger, so handoffs
+ended silent and the user had to type the start request themselves.)*
 
 ## Step 7. Report, then ask
 
@@ -209,8 +225,9 @@ Report in this order:
 4. The next session's name.
 5. What the script could not measure.
 
-Then put the user's decisions as **one** question with choices. Typical ones, each only when the
-report measured a reason for it:
+Then put the user's decisions as **one** question with choices. First, whenever the handoff left work
+for a next session: **start the next session now** (step 6), with "later" as its alternative. Then the
+typical ones, each only when the report measured a reason for it:
 - archive this session (and any sessions it started that have finished);
 - remove worktrees whose work is on main or saved elsewhere (name each path);
 - delete branches already on main (the script's "leftovers"), or push or bundle ones the server lacks;
