@@ -35,6 +35,24 @@ project's rule wins.
 Script: `scripts/session_inventory.py` in this skill's folder (when installed by symlink, for example
 `~/.claude/skills/carry-on/scripts/session_inventory.py`).
 
+## Where it runs
+
+carry-on works in any Claude Code session: the terminal, an IDE extension, or the desktop app.
+Measuring, carrying, the continuation block, its lint and the closing question (steps 0 to 5 and 7)
+need only git, Python and a shell. A few steps use the desktop app's own session tools, and each says
+so where it appears:
+
+| Step | In the desktop app | Elsewhere |
+|---|---|---|
+| 6: start the next session | A card the user starts with one click | The brief goes in step 7's question; the user starts the session |
+| 6: detach it, mark this session's title | `detach_session`, `set_session_title` | Skip |
+| 8: being woken by the next session | Possible until it is detached | Does not happen |
+| "When a handed-off session is archived" | The whole section | Skip: there is no archive, and old sessions stay in the session history |
+| "Getting something back": the search | `search_session_transcripts` | `grep` over `~/.claude/projects`, as shown there |
+
+When a step's tool is missing, skip that step, say so in step 7's report, and go on. Never stop a
+handoff for want of a desktop-only tool.
+
 ---
 
 ## Step 0. Refuse while something is still moving
@@ -287,7 +305,8 @@ fork would carry that length into the new session. Where it runs depends on step
   not detach one that does, so archiving this session later would take the next session's folder
   with it. Commit first, or use the saved-copy brief. Sharing is for a plain checkout only.
 
-**Once it has started: detach it, and mark this session.** As soon as this session knows the next
+**Once it has started: detach it, and mark this session** (desktop app only; elsewhere skip this
+part, see "Where it runs"). As soon as this session knows the next
 session's id (at once if it started the session itself; otherwise on its first turn after the user
 started it, found with `list_sessions` `{"linked": true}`):
 1. Detach it (in Claude Code's desktop app, `detach_session`). It moves to the top level of the
@@ -316,8 +335,8 @@ Then put the user's decisions as **one** question with choices, in this order:
    its alternative.
 3. The typical ones, each only when the report measured a reason for it (list below).
 
-- archive an earlier handed-off session that has reached its third handoff, each by title (see "When
-  a handed-off session is archived"). **This session is never offered for archiving at its own
+- archive an earlier handed-off session that has reached its third handoff, each by title (desktop
+  app only; see "When a handed-off session is archived"). **This session is never offered for archiving at its own
   handoff;**
 - remove worktrees whose work is on main or saved elsewhere (name each path);
 - delete branches already on main (the script's "leftovers"), or push or bundle ones the server lacks;
@@ -357,6 +376,9 @@ Without that line, the newest block names a session that never ran, and the next
 
 ## When a handed-off session is archived
 
+*Desktop app only. Elsewhere there is no archive: skip this section, and step 7 offers no archive
+choice.*
+
 Not at its own handoff. That is when the least is known about what the next session will need from
 it: a path only it found, a passage only it holds, a reason only it remembers. A session is kept
 through two handoffs after its own and is offered for archiving at the third, counting its own as
@@ -394,23 +416,23 @@ per candidate, then the closing note:
 ```
 Archive earlier handed-off sessions?  (checked 11/18 09:42)
 
-THM 1c · handed off → 1d on 11/14 (third handoff since)
+MyApp 12c · handed off → 12d on 11/14 (third handoff since)
   ✅ Safe to archive
      · nothing uncommitted (its worktree will be removed; its branch is kept)
      · its handoff block lists the 4 files it made and its transcript
      · no question it asked is still waiting for an answer
      · not used since its handoff
 
-THM 1b · handed off → 1c on 11/12
+MyApp 12b · handed off → 12c on 11/12
   ⏸ Hold
-     · opened again 11/17 21:40, after its handoff: someone is still using it
+     · written to on 11/17 at 21:40, after its handoff: someone is still using it
      · 2 uncommitted files in .claude/worktrees/x that nothing carries
        (clears when they are committed or saved)
 
 Archived sessions can be restored from the Archived list, and their
 transcripts stay searchable, but transcripts are not kept forever.
 
-[ Archive THM 1c ]   [ Keep both for now ]
+[ Archive MyApp 12c ]   [ Keep both for now ]
 ```
 
 "Safe" means safe to archive, not safe to forget: the closing note says what archiving keeps and

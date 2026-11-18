@@ -65,6 +65,11 @@ ln -s "$PWD/carry-on/skills/carry-on" ~/.claude/skills/carry-on
 Then add a config to each project (next section). Python 3.9 or later and git are the only
 requirements.
 
+It runs in any Claude Code session: the terminal, an IDE extension, or the desktop app. A few steps
+use the desktop app's session tools (starting the next session from a card, detaching it, marking the
+old session, archiving); elsewhere those steps are skipped and the rest of the handoff runs as usual.
+SKILL.md's "Where it runs" section lists them.
+
 ## Configure a project
 
 Copy `skills/carry-on/config.example.json` to `.carry-on.json` (or `.claude/carry-on.json`) at the

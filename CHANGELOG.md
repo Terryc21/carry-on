@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New "Where it runs" section: which steps need the desktop app's session tools (starting the next
+  session from a card, detaching it, marking the old session, archiving, transcript search) and what
+  happens elsewhere. A missing desktop-only tool skips its step; it never stops a handoff. The
+  archive section and its step 7 choice are marked desktop app only.
+- The sample archive offer uses "MyApp 12c" and "MyApp 12b" instead of one real project's sessions.
 - A handed-off session is no longer offered for archiving at its own handoff. It stays open through
   the next two handoffs and is offered at the third, by title; only the user's words naming it archive
   it. Before, step 7 offered "archive this session" at once, which is when the least is known about
