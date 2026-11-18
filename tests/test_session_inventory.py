@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Tests for skills/carry-on/scripts/session_inventory.py.
+
+Run from the repository root:
+  python3 -m unittest discover -s tests -v
+
+Each test that needs git builds a throwaway repository in a temporary folder; nothing outside it is
+touched. The checks that matter most are the ones that decide what a handoff offers to delete or
+counts as saved: the leftover split, unknown counts, and the untracked-file list a saved copy is
+built from.
+"""
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "skills" / "carry-on" / "scripts" / "session_inventory.py"
+EXAMPLE = ROOT / "skills" / "carry-on" / "config.example.json"
+sys.path.insert(0, str(SCRIPT.parent))
+import session_inventory as si  # noqa: E402
+
+GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid",
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def sh(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, env=GIT_ENV, check=True, capture_output=True)
+
+
+class Repo:
+    """A throwaway repository with one commit on main and a config file beside it."""
+
+    def __init__(self, extra_config=None):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+        sh(self.root, "init", "-q", "-b", "main")
+        (self.root / "README").write_text("x\n")
+        sh(self.root, "add", "README")
+        sh(self.root, "commit", "-q", "-m", "first")
+        cfg = {"git_root": str(self.root)}
+        cfg.update(extra_config or {})
+        self.config = Path(self.tmp.name) / "carry-on.json"
+        self.config.write_text(json.dumps(cfg))
+
+    def write(self, rel, text="x\n"):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        return p
+
+    def git(self):
+        return si.Git(si.Config(self.config))
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), "--config", str(self.config), *args],
+                              cwd=self.root, env=GIT_ENV, capture_output=True, text=True)
+
+    def close(self):
+        self.tmp.cleanup()
+
+
+class UntrackedListTests(unittest.TestCase):
+    """Finding 1: the saved copy's file list comes from the script, and every left-out file is named."""
+
+    def setUp(self):
+        self.repo = Repo()
+        self.repo.write(".claude/commands/new-command.md")  # authored work under a noise folder
+        self.repo.write("Sources/build/out.o")              # real build output
+        self.repo.write("src/new.swift")
+        self.repo.write("debug.log")
+
+    def tearDown(self):
+        self.repo.close()
+
+    def test_noise_folder(self):
+        rx = re.compile(si.DEFAULT_NOISE)
+        self.assertEqual(si.noise_folder(rx, ".claude/commands/x.md"), ".claude/")
+        self.assertEqual(si.noise_folder(rx, "Sources/build/out.o"), "Sources/build/")
+        self.assertEqual(si.noise_folder(rx, "build/"), "build/")  # a `git status` folder entry
+        self.assertEqual(si.noise_folder(rx, "debug.log"), "(by file name)")
+        self.assertIsNone(si.noise_folder(rx, "src/new.swift"))
+        self.assertIsNone(si.noise_folder(rx, "src/builder/x.swift"))  # "builder" is not "build"
+
+    def test_left_out_files_are_reported_not_dropped(self):
+        kept, left, err = self.repo.git().untracked(self.repo.root)
+        self.assertIsNone(err)
+        self.assertEqual(kept, ["src/new.swift"])
+        self.assertEqual(left[".claude/"], [".claude/commands/new-command.md"])
+        self.assertEqual(left["Sources/build/"], ["Sources/build/out.o"])
+        self.assertEqual(left["(by file name)"], ["debug.log"])
+        # nothing vanishes: every untracked file is either kept or named as left out
+        self.assertEqual(len(kept) + sum(map(len, left.values())), 4)
+
+    def test_keep_overrides_the_noise_pattern(self):
+        kept, left, _ = self.repo.git().untracked(self.repo.root, keep=[".claude/commands/"])
+        self.assertIn(".claude/commands/new-command.md", kept)
+        self.assertNotIn(".claude/", left)
+        self.assertIn("Sources/build/", left)
+
+    def test_the_configured_noise_pattern_is_used(self):
+        repo = Repo({"untracked_noise_regex": r"(^|/)Pods/$"})
+        try:
+            repo.write("Pods/lib.a")
+            repo.write(".claude/commands/new-command.md")
+            kept, left, _ = repo.git().untracked(repo.root)
+            self.assertEqual(kept, [".claude/commands/new-command.md"])
+            self.assertEqual(list(left), ["Pods/"])
+        finally:
+            repo.close()
+
+    def test_cli_writes_the_list_and_names_what_it_left_out(self):
+        out = Path(self.repo.tmp.name) / "list"
+        p = self.repo.cli("--untracked-list", str(self.repo.root), "--out", str(out))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(out.read_bytes(), b"src/new.swift\0")
+        self.assertIn("to save: 1 new file(s)", p.stdout)
+        self.assertIn("left out as build or tool output: 3 file(s)", p.stdout)
+        self.assertIn(".claude/  1  (e.g. .claude/commands/new-command.md)", p.stdout)
+        self.assertIn("--keep <folder>", p.stdout)
+
+    def test_cli_list_feeds_tar_with_matching_counts(self):
+        # the step 3 recipe: the list count and the tarball count must agree
+        out = Path(self.repo.tmp.name) / "list"
+        tgz = Path(self.repo.tmp.name) / "u.tgz"
+        self.repo.cli("--untracked-list", str(self.repo.root), "--out", str(out), "--keep", ".claude/commands")
+        subprocess.run(["tar", "-czf", str(tgz), "--null", "-T", str(out)], cwd=self.repo.root, check=True)
+        names = subprocess.run(["tar", "-tzf", str(tgz)], capture_output=True, text=True).stdout.split()
+        self.assertEqual(sorted(names), [".claude/commands/new-command.md", "src/new.swift"])
+        self.assertEqual(out.read_bytes().count(b"\0"), len(names))
+
+    def test_cli_fails_loudly_when_git_cannot_list(self):
+        out = Path(self.repo.tmp.name) / "list"
+        p = self.repo.cli("--untracked-list", str(Path(self.repo.tmp.name) / "not-a-repo"), "--out", str(out))
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("cannot list new files", p.stderr)
+
+    def test_cli_requires_out(self):
+        p = self.repo.cli("--untracked-list", str(self.repo.root))
+        self.assertEqual(p.returncode, 2)
+
+
+class ConfigValidationTests(unittest.TestCase):
+    """Finding 3: an optional-section mistake is a bad config (exit 2), never a traceback."""
+
+    def problems(self, **extra):
+        return si.config_problems(dict({"git_root": "."}, **extra))
+
+    def test_the_example_config_is_valid(self):
+        self.assertEqual(si.config_problems(json.loads(EXAMPLE.read_text())), [])
+
+    def test_minimal_config_is_valid(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_each_mistake_is_named(self):
+        cases = {
+            "ledgers.dir is required": dict(ledgers={"verifier": "v.py", "gate": ["L.md"]}),
+            "needs a capture group": dict(extra_gate_checks=[{"name": "x", "command": ["echo"], "value_regex": r"v=\d"}]),
+            "command must be a non-empty list": dict(extra_gate_checks=[{"name": "x", "command": "echo v=1", "value_regex": r"v=(\d)"}]),
+            "value_regex is required": dict(extra_gate_checks=[{"name": "x", "command": ["echo"]}]),
+            "untracked_noise_regex is not a valid regex": dict(untracked_noise_regex="(build"),
+            "reviews.status_command must be": dict(reviews={"status_command": "tool status"}),
+            "processes.execs must be": dict(processes={"execs": "pytest"}),
+            "ledgers.gate must be": dict(ledgers={"dir": ".", "gate": "L.md"}),
+        }
+        for expected, extra in cases.items():
+            with self.subTest(expected):
+                self.assertTrue(any(expected in p for p in self.problems(**extra)), self.problems(**extra))
+
+    def test_missing_git_root(self):
+        self.assertIn('config needs "git_root"', si.config_problems({}))
+
+    def test_cli_exits_2_for_the_two_reproduced_crashes(self):
+        for extra in (dict(ledgers={"verifier": "v.py", "gate": ["L.md"]}),
+                      dict(extra_gate_checks=[{"name": "x", "command": ["echo", "v=1"], "value_regex": r"v=\d"}])):
+            repo = Repo(extra)
+            try:
+                p = repo.cli()
+                self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+                self.assertIn("bad config", p.stderr)
+                self.assertNotIn("Traceback", p.stderr)
+            finally:
+                repo.close()
+
+    def test_a_valid_extra_gate_check_runs(self):
+        repo = Repo(dict(extra_gate_checks=[{"name": "v", "command": ["echo", "v=1"], "value_regex": r"v=(\d)",
+                                             "pass_value": 1}]))
+        try:
+            p = repo.cli("--json")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            check = json.loads(p.stdout)["gate"]["checks"][0]
+            self.assertEqual((check["value"], check["passed"]), ("1", True))
+        finally:
+            repo.close()
+
+
+class ProcessMatchTests(unittest.TestCase):
+    """Finding 4: a test run started through an interpreter or launcher is still a test run."""
+
+    EXECS = set(si.DEFAULT_EXECS)
+
+    def match(self, cmd, scripts=()):
+        return si.process_match(cmd, self.EXECS, list(scripts))
+
+    def test_launched_runs_are_found(self):
+        cases = {
+            "/opt/homebrew/bin/python3 -m pytest tests": "pytest",
+            "python3 -m unittest discover -s scripts -p test_*.py": "unittest",
+            "/Library/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python -m unittest": "unittest",
+            "npx jest --watch": "jest",
+            "uv run pytest -x": "pytest",
+            "poetry run pytest": "pytest",
+            "node node_modules/.bin/vitest run": "vitest",
+            "env CI=1 pytest": "pytest",
+            "python3 /usr/local/bin/pytest -q": "pytest",
+        }
+        for cmd, expected in cases.items():
+            with self.subTest(cmd):
+                self.assertEqual(self.match(cmd), expected)
+
+    def test_direct_runs_still_found(self):
+        self.assertEqual(self.match("/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test"), "xcodebuild")
+        self.assertEqual(self.match("cargo test"), "cargo")
+
+    def test_arguments_are_not_programs(self):
+        for cmd in ("grep pytest notes.md", "vim pytest.ini", "python3 analyze.py --runner pytest",
+                    "python3 -c print(1)", "less jest.config.js"):
+            with self.subTest(cmd):
+                self.assertIsNone(self.match(cmd))
+
+    def test_configured_scripts_match_by_substring(self):
+        self.assertEqual(self.match("python3 tools/run_suite.py --all", scripts=["run_suite.py"]), "run_suite.py")
+
+
+class BranchTests(unittest.TestCase):
+    """Only a measured 0 makes a branch a leftover (they are offered for deletion)."""
+
+    def test_split_branches_never_treats_unknown_as_merged(self):
+        bs = [{"branch": "a", "ahead_of_main": 0}, {"branch": "b", "ahead_of_main": 2},
+              {"branch": "c", "ahead_of_main": None}]
+        open_, left = si.split_branches(bs)
+        self.assertEqual([b["branch"] for b in open_], ["b", "c"])
+        self.assertEqual([b["branch"] for b in left], ["a"])
+
+    def test_count_of_a_missing_ref_is_unknown_not_zero(self):
+        repo = Repo()
+        try:
+            self.assertIsNone(repo.git().count("main..no-such-branch"))
+            self.assertEqual(repo.git().count("main..main"), 0)
+        finally:
+            repo.close()
+
+    def test_git_section_on_a_real_repo(self):
+        repo = Repo({"remote": "nowhere"})
+        try:
+            sh(repo.root, "branch", "merged")
+            sh(repo.root, "checkout", "-q", "-b", "work")
+            repo.write("w.txt")
+            sh(repo.root, "add", "w.txt")
+            sh(repo.root, "commit", "-q", "-m", "work")
+            sh(repo.root, "checkout", "-q", "main")
+            repo.write("dirty.txt")
+            g = si.git_section(repo.git())
+            by = {b["branch"]: b for b in g["branches"]}
+            self.assertEqual(by["merged"]["ahead_of_main"], 0)
+            self.assertEqual(by["work"]["ahead_of_main"], 1)
+            self.assertIsNotNone(g["server_error"])  # no such remote: server state is UNKNOWN, not "absent"
+            self.assertIsNone(by["work"]["on_server"])
+            self.assertEqual([f["path"] for f in g["main_uncommitted"]], ["dirty.txt"])
+        finally:
+            repo.close()
+
+    def test_porcelain_reports_a_rename_by_its_new_name(self):
+        repo = Repo()
+        try:
+            sh(repo.root, "mv", "README", "README.md")
+            files, err = repo.git().porcelain(repo.root)
+            self.assertIsNone(err)
+            self.assertEqual([f["path"] for f in files], ["README.md"])
+        finally:
+            repo.close()
+
+
+class BaselineTests(unittest.TestCase):
+    """The ledger diff baseline: the earliest backup made today, else the newest earlier one, said so."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def bak(self, name, days_ago=0, minutes=0):
+        p = self.dir / name
+        p.write_text("x")
+        t = (dt.datetime.combine(si.TODAY, dt.time(9)) - dt.timedelta(days=days_ago) + dt.timedelta(minutes=minutes)).timestamp()
+        os.utime(p, (t, t))
+        return p
+
+    def test_earliest_of_today(self):
+        self.bak("L.md.bak-old", days_ago=3)
+        self.bak("L.md.bak-a", minutes=10)
+        self.bak("L.md.bak-b", minutes=60)
+        base, why = si.baseline_for(self.dir, "L.md", "today")
+        self.assertEqual((base.name, why), ("L.md.bak-a", "earliest backup made today"))
+
+    def test_no_backup_today_uses_newest_earlier_and_says_so(self):
+        self.bak("L.md.bak-1", days_ago=5)
+        self.bak("L.md.bak-2", days_ago=2)
+        base, why = si.baseline_for(self.dir, "L.md", "today")
+        self.assertEqual(base.name, "L.md.bak-2")
+        self.assertIn("no backup today", why)
+
+    def test_a_name_dated_today_counts_even_with_an_old_file_time(self):
+        self.bak(f"L.md.bak-{si.TODAY:%Y-%m-%d}-edit", days_ago=4)
+        self.bak("L.md.bak-older", days_ago=6)
+        base, why = si.baseline_for(self.dir, "L.md", "today")
+        self.assertEqual(why, "earliest backup made today")
+
+    def test_newest_mode_and_no_backups(self):
+        self.assertEqual(si.baseline_for(self.dir, "L.md", "today"), (None, "no backups exist"))
+        self.bak("L.md.bak-a", minutes=10)
+        self.bak("L.md.bak-b", minutes=60)
+        self.assertEqual(si.baseline_for(self.dir, "L.md", "newest")[0].name, "L.md.bak-b")
+
+
+class StatusItemTests(unittest.TestCase):
+    """Next-owner parsing in a review status file."""
+
+    def test_owner_from_body_and_heading(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "STATUS.md"
+            f.write_text("\n".join([
+                "# Status", "## Live items",
+                "### A1 · fix the thing", "- **Next owner:** Claude, then Sam (11/02/2026)",
+                "### A2 · next owner: Sam; review", "- **Next owner:** Claude",
+                "### ✅ A3 · done", "- **Next owner:** Claude",
+                "## Closed", "### A4", "- **Next owner:** Claude",
+            ]))
+            cfg = Path(d) / "c.json"
+            cfg.write_text(json.dumps({"git_root": d, "agent_name": "Claude", "human_name": "Sam",
+                                       "reviews": {"status_file": str(f)}}))
+            res = si.status_items(si.Config(cfg))
+        by = {i["item"]: i for i in res["items"]}
+        self.assertEqual(set(by), {"A1", "A2"})  # closed heading and other sections left out
+        self.assertEqual(by["A1"]["owner"], "Claude")
+        self.assertEqual(by["A1"]["last_date"], "2026-11-02")
+        self.assertEqual(by["A2"]["owner"], "Sam")  # the heading wins
+        self.assertTrue(by["A2"]["owners_disagree"])
+
+
+if __name__ == "__main__":
+    unittest.main()

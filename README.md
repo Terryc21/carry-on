@@ -32,7 +32,8 @@ It never commits, pushes, archives, deletes or discards anything. Those stay que
 3. **Attributes each item** to this session, another live session, or nobody.
 4. **Checks each item is carried:** by a line in the plan, a ledger row whose status was read just
    now, or a copy saved outside its worktree (a patch or bundle with a SHA-256, checked against the
-   worktree's file list).
+   worktree's file list). New files are listed by the script, which names every folder it leaves out
+   as build or tool output, so real work in a skipped folder is seen and kept with `--keep`.
 5. **Prepends a short dated block** to your continuation file that points to the plan instead of
    restating it, then runs the file's lint if you have one.
 6. **Names the next session** from a pattern such as `MyApp {number}{letter}` (3a, 3b ... 3z, 4a),
@@ -91,8 +92,8 @@ names walking up from the current directory. Relative paths resolve against the 
 | `extra_gate_checks` | no | Each: `name`, `command`, `cwd`, `value_regex` (one capture group), `pass_value`, `show_lines_regex`. |
 | `reviews` | no | `status_command` (run and its output shown as is; `status_format: "collabo"` parses the output of one private review tool, not yet published, so leave `status_format` unset), `status_file` (a markdown file with a `live_section` of `### item` entries carrying `- **Next owner:** …` lines). |
 | `coverage_sources` | no | `{label: path}` files searched for worktree and branch names. |
-| `processes` | no | `execs` (process names that count as a run), `scripts` (substrings of a command line), `ignore`. |
-| `area_depth2`, `untracked_noise_regex` | no | Grouping and noise tuning. |
+| `processes` | no | `execs` (program names that count as a run; also found when started through a launcher, as in `python3 -m pytest`, `npx jest` or `uv run pytest`), `scripts` (substrings of a command line), `ignore`. |
+| `area_depth2`, `untracked_noise_regex` | no | Grouping, and the pattern for untracked build or tool output. The report and the saved-copy list (`--untracked-list`) both use it. |
 | `project_rules` | no | Short project-specific rules, printed at the top of every report. The skill follows them over its own defaults. |
 
 ## Use
@@ -105,10 +106,23 @@ The script runs on its own too:
 python3 ~/.claude/skills/carry-on/scripts/session_inventory.py          # summary
 python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --json   # for tools
 python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --no-gate
+python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --untracked-list <worktree> --out <list> [--keep <folder>]
 ```
 
-It always exits 0 once it has a valid config (exit 2 means no config or a bad one). It is a report,
-not a gate.
+It always exits 0 once it has a valid config. Exit 2 means no config or a bad one, including a
+mistake in an optional section, which the message names. It is a report, not a gate.
+`--untracked-list` writes the new files to save and names what it left out; it exits 1 if git
+cannot list the worktree.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Each test builds a throwaway git repository in a temporary folder. They cover the untracked-file
+list a saved copy is built from, config validation, process matching, the leftover-branch split (only
+a measured 0 is a leftover), the ledger backup baseline, and review-status parsing.
 
 ## What it cannot measure
 

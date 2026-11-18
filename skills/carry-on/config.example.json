@@ -39,7 +39,7 @@
   },
 
   "processes": {
-    "execs": ["xcodebuild", "xctest", "pytest", "jest", "vitest", "gradle", "cargo"],
+    "execs": ["xcodebuild", "xctest", "pytest", "unittest", "jest", "vitest", "gradle", "cargo"],
     "scripts": [],
     "ignore": []
   },

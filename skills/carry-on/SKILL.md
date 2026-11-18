@@ -86,8 +86,10 @@ on the user's words. The run qualifies only if its result lands somewhere the ne
 (a log file, a test result bundle, an exit-status file). A subagent or workflow whose result returns
 only to this session does not qualify: wait for it. Record the run as an open item (pid, working
 directory, start time, what it checks, where its result lands, how to tell it has finished); the
-continuation block's "Carried" list carries it, marked `in flight`. Whether a run survives its session
-being archived is not measured, so step 7 does not offer to archive this session while it is going.
+continuation block's "Carried" list carries it, marked `in flight`. This session is not archived
+meanwhile: step 7 never offers it at its own handoff, and the desktop app refuses to archive a session
+with background work running. Whether the run would survive its session being closed some other way
+is not measured.
 Half-written files (2) and ledger edits mid-flight (3) have no such exception: finish them first.
 Reverting one is the user's decision.
 
@@ -138,9 +140,10 @@ just now:
   from memory or from this session's earlier reading. Rows change under you; the script's LEDGER
   ROWS CHANGED section shows what moved today.
 - **(c) A copy is saved outside its worktree,** in `safe_copy_dir`, as a patch or a git bundle, with
-  its SHA-256, and **checked**: every file in the worktree's `git status` is in the patch (compare
-  the file lists), and the patch applies (`git apply --check` in a scratch copy) or the bundle
-  verifies (`git bundle verify`). A patch saved before later edits does not carry those edits.
+  its SHA-256, and **checked**: every tracked change is in the patch (compare the file lists), every
+  new file is either in the tarball or named on the script's "left out" line, and the patch applies
+  (`git apply --check` in a scratch copy) or the bundle verifies (`git bundle verify`). A patch saved
+  before later edits does not carry those edits.
 
 ⚠️ The script's COVERAGE HINTS are name mentions only. "Mentioned in plan" means the worktree's name
 appears there, not that every file in it is described. Read the line.
@@ -159,17 +162,24 @@ appears there, not that every file in it is described. Read the line.
   ```bash
   W="<worktree>"; X="<safe_copy_dir>"; B="<item>-<session>-YYYY-MM-DD"
   git -C "$W" diff HEAD --binary > "$X/$B.patch"                                   # tracked changes
-  git -C "$W" ls-files --others --exclude-standard -z \
-    | grep -zvE '(^|/)(build|DerivedData|\.build|node_modules|\.claude|dist|\.venv)/|\.log$' \
-    > "$X/$B-untracked.list"                                                        # new files, NUL-separated
+  python3 "<this skill's folder>/scripts/session_inventory.py" \
+    --untracked-list "$W" --out "$X/$B-untracked.list"                              # new files, NUL-separated
   tr -cd '\0' < "$X/$B-untracked.list" | wc -c                                      # how many: if 0, stop here
   (cd "$W" && tar -czf "$X/$B-untracked.tgz" --null -T "$X/$B-untracked.list")     # one tar run reads the whole list
   tar -tzf "$X/$B-untracked.tgz" | wc -l                                            # must equal the count above
   shasum -a 256 "$X/$B.patch" "$X/$B-untracked.tgz"
   ```
-  🛑 Keep the `grep -zv` filter. Build folders and tool state are often untracked but not ignored
-  inside worktrees: in testing, one worktree listed 49,393 untracked files without the filter and
-  exactly one real new file with it. Skip the tarball when the filtered list is empty.
+  🛑 Build the list with the script, never with `git ls-files` alone or a filter of your own. Build
+  folders and tool state are often untracked but not ignored inside worktrees: in testing, one
+  worktree listed 49,393 untracked files unfiltered and exactly one real new file filtered. The script
+  filters with the project's `untracked_noise_regex` (the same pattern its report uses) and prints a
+  **"left out"** line naming every folder it skipped, with a count and examples.
+
+  🛑 **Read the "left out" line, and copy it into the step 3 table.** The count check below compares
+  the list with the tarball, so it cannot see a file the list left out. A folder of build output
+  (`build/`, `DerivedData/`) is fine to leave out; new work inside a skipped folder is not, for
+  example a new file under `.claude/commands/`. Then run the script again with `--keep <folder>` (as
+  many as needed) and rebuild the tarball. Skip the tarball when the list is empty.
 
   🛑 Never feed the list to `xargs tar -czf`. xargs splits a long list into batches and runs `tar`
   once per batch, and each run overwrites the archive: in testing, 6,000 new files produced a
@@ -181,7 +191,8 @@ appears there, not that every file in it is described. Read the line.
   verbatim, with the session it came from.
 
 Then report a table, one row per item: item · owner · carried by (plan line / row ID + status / saved
-copy + SHA-256) · checked how. **An item with an empty "carried by" cell blocks step 4.**
+copy + SHA-256) · checked how (for a saved copy, include the script's "left out" line, or "none left
+out"). **An item with an empty "carried by" cell blocks step 4.**
 
 A saved copy protects this session's own uncommitted work from loss; it does not commit it. Mark
 those rows `uncommitted` in the table. Step 7 asks about committing them before anything else, and
@@ -244,11 +255,15 @@ from an earlier session"). Skip the file, and its line in the block, when nothin
 block is written, because the block's header line is then text that only this session has written:
 ```bash
 H='<the header line, from "## " up to the first "**">'
-find ~/.claude/projects -name '*.jsonl' -mmin -30 -print0 | xargs -0 grep -lF -- "$H"
+HJ=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1], ensure_ascii=False)[1:-1])' "$H")
+find ~/.claude/projects -name '*.jsonl' -mmin -30 -print0 | xargs -0 grep -lF -- "$HJ"
 ```
-Exactly one file should match; record it. If none or several match, leave the line out and say so in
-step 7's report. In testing this took about 2 seconds and matched only the session that wrote the
-phrase. A transcript is not kept forever (see "When a handed-off session is archived"), so anything
+Search for `$HJ`, never `$H`: a transcript stores text as JSON, so the header's double quotes are
+written as `\"` and a search for the raw header finds nothing. `ensure_ascii=False` keeps characters
+such as `·` as they are, which is how transcripts store them. Exactly one file should match; record it.
+If none or several match, leave the line out and say so in step 7's report. In testing, with a header
+containing quotes and `·`, this took about 2 seconds and matched only the session that wrote it; the
+raw header matched nothing. A transcript is not kept forever (see "When a handed-off session is archived"), so anything
 needed for longer belongs in the two lists above, not only in the transcript.
 
 Rules for the block:
@@ -400,10 +415,36 @@ checks, measured during this handoff; never "looks fine" from memory.
 | Check | How | Fails when |
 |---|---|---|
 | Uncommitted work | `git -C <its folder> status --porcelain`, when the folder is a worktree of its own (`cwd` from `list_sessions`) | Files nothing carries (no commit, saved copy, plan line or ledger row names them). In a shared checkout, skip the check and say so: the files there are not attributable, and archiving does not remove that folder |
-| Still in use | A user message in its transcript later than its handoff block's time, not counting app notices such as `<side-sessions-event>`. Without a transcript line, use `list_sessions`' `lastActivityAt` and say it may count its own stand-down turn | Someone wrote to it after its handoff |
+| Still in use | The snippet below, on its transcript, with its handoff block's time. Without a transcript line, use `list_sessions`' `lastActivityAt` and say it may count its own stand-down turn | Someone wrote to it after its handoff |
 | Open questions | Its block's "Questions" list, against the later blocks | A question not marked answered or dropped in a later block |
 | Linked sessions | `list_sessions`: any unarchived session whose `startedBy` is this one | One is still attached; detach it first if it should live on, or it is archived along with this one |
 | Can be found later | Its block has a "Made or found" list and a transcript line, and the transcript file exists (`ls`) | Not a Hold. Shown as a note: older blocks lack these lists, and its transcript can still be searched |
+
+**"Still in use", measured.** A transcript logs much more than the user's words as `"type": "user"`:
+every tool result (in one tested transcript, 153 of 187 such records), skill text the app loads, and
+app notices. Counting those would mark every candidate in use, starting with its own stand-down turn.
+This prints only what a person wrote after the handoff; no output means not used:
+```bash
+python3 -I - "<transcript .jsonl>" "<handoff block's date and time, as YYYY-MM-DD HH:MM local>" <<'EOF'
+import json, sys
+from datetime import datetime, timezone
+path, since = sys.argv[1], datetime.strptime(sys.argv[2], "%Y-%m-%d %H:%M").astimezone(timezone.utc)
+NOTICES = ("<system-reminder>", "<side-sessions-event>", "<ci-monitor-event>", "<task-notification>")
+for line in open(path, encoding="utf-8"):
+    try: rec = json.loads(line)
+    except ValueError: continue
+    if rec.get("type") != "user" or rec.get("isMeta") or not rec.get("timestamp"):
+        continue
+    if datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")) <= since:
+        continue
+    c = (rec.get("message") or {}).get("content")
+    parts = [c] if isinstance(c, str) else [p.get("text", "") for p in (c or []) if isinstance(p, dict) and p.get("type") == "text"]
+    text = " ".join(t for t in parts if t).strip()
+    if text and not text.startswith(NOTICES):
+        print(rec["timestamp"], "|", text[:120].replace("\n", " "))
+EOF
+```
+A slash command the user typed in that session (`<command-message>…`) counts as use.
 
 - **Safe:** every check passes. Offered with a button to archive it.
 - **Hold:** any check fails. Shown with each failure and what would clear it, but **with no button**,

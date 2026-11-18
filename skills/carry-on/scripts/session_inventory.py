@@ -48,6 +48,10 @@ USAGE
   python3 session_inventory.py --json           # machine-readable
   python3 session_inventory.py --baseline newest
   python3 session_inventory.py --no-gate        # skip the gate checks (fast)
+  python3 session_inventory.py --untracked-list WORKTREE --out LIST [--keep FOLDER ...]
+      # the NUL-separated list of a worktree's new files to save, filtered by the SAME noise
+      # pattern the report uses, and a summary of every file left out, by folder. Exit 1 if git
+      # cannot list the worktree. The carry-on skill's step 3 builds its saved copy from this.
 """
 
 import argparse
@@ -63,19 +67,88 @@ from pathlib import Path
 TODAY = dt.date.today()
 
 DEFAULT_NOISE = r"(^|/)(build|DerivedData|\.build|node_modules|\.claude|dist|\.venv)/$|\.log$|(^|/)\.DS_Store$"
-DEFAULT_EXECS = ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", "pytest", "jest", "vitest", "gradle", "cargo"]
+DEFAULT_EXECS = ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", "pytest", "unittest", "jest", "vitest",
+                 "gradle", "cargo"]
 SHELLS = {"zsh", "bash", "sh", "-zsh", "-bash", "fish"}
+# Programs that run another program named in their arguments: `python3 -m pytest`, `npx jest`, `uv run pytest`.
+LAUNCHER_RE = re.compile(r"^(python[\d.]*|Python|pypy[\d.]*|node|npx|pnpm|yarn|bun|bunx|uv|uvx|poetry|pipenv|hatch|env|ruby|bundle)$")
+LAUNCHER_VERBS = {"run", "exec", "x", "dlx", "test"}
 
 
 # ---------------------------------------------------------------- config
+
+def _is_str_list(v):
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def _regex_problem(key, pattern, min_groups=0):
+    try:
+        rx = re.compile(pattern)
+    except (re.error, TypeError) as e:
+        return f"{key} is not a valid regex ({e})"
+    if rx.groups < min_groups:
+        return f"{key} needs a capture group: the value compared is group 1"
+    return None
+
+
+def config_problems(d):
+    """Mistakes in the optional sections that would otherwise crash a run partway (a traceback, exit 1)
+    instead of being reported as a bad config (exit 2)."""
+    p = []
+    if "git_root" not in d:
+        p.append('config needs "git_root"')
+    if d.get("untracked_noise_regex") is not None:
+        p.append(_regex_problem("untracked_noise_regex", d["untracked_noise_regex"]))
+    led = d.get("ledgers") or {}
+    if not isinstance(led, dict):
+        p.append("ledgers must be an object")
+        led = {}
+    for k in ("gate", "diff"):
+        if led.get(k) is not None and not _is_str_list(led[k]):
+            p.append(f"ledgers.{k} must be a list of file names")
+    if (led.get("verifier") and led.get("gate") or led.get("diff")) and not led.get("dir"):
+        p.append("ledgers.dir is required when ledgers.verifier with ledgers.gate, or ledgers.diff, is set")
+    extra = d.get("extra_gate_checks") or []
+    if not isinstance(extra, list):
+        p.append("extra_gate_checks must be a list")
+        extra = []
+    for i, c in enumerate(extra):
+        where = f"extra_gate_checks[{i}]"
+        if not isinstance(c, dict):
+            p.append(f"{where} must be an object")
+            continue
+        if not isinstance(c.get("name"), str):
+            p.append(f"{where}.name is required")
+        if not (_is_str_list(c.get("command")) and c.get("command")):
+            p.append(f"{where}.command must be a non-empty list of strings")
+        if not isinstance(c.get("value_regex"), str):
+            p.append(f"{where}.value_regex is required")
+        else:
+            p.append(_regex_problem(f"{where}.value_regex", c["value_regex"], min_groups=1))
+        if c.get("show_lines_regex") is not None:
+            p.append(_regex_problem(f"{where}.show_lines_regex", c["show_lines_regex"]))
+    rev = d.get("reviews") or {}
+    if rev.get("status_command") is not None and not (_is_str_list(rev["status_command"]) and rev["status_command"]):
+        p.append("reviews.status_command must be a non-empty list of strings")
+    for k in ("execs", "scripts", "ignore"):
+        v = (d.get("processes") or {}).get(k)
+        if v is not None and not _is_str_list(v):
+            p.append(f"processes.{k} must be a list of strings")
+    if d.get("coverage_sources") is not None and not isinstance(d["coverage_sources"], dict):
+        p.append("coverage_sources must be an object of {label: path}")
+    return [x for x in p if x]
+
 
 class Config:
     def __init__(self, path):
         self.path = Path(path).resolve()
         self.base = self.path.parent
         self.d = json.loads(self.path.read_text(encoding="utf-8"))
-        if "git_root" not in self.d:
-            raise ValueError("config needs \"git_root\"")
+        if not isinstance(self.d, dict):
+            raise ValueError("config must be a JSON object")
+        problems = config_problems(self.d)
+        if problems:
+            raise ValueError("; ".join(problems))
 
     def get(self, *keys, default=None):
         cur = self.d
@@ -126,6 +199,21 @@ def run(cmd, cwd=None, timeout=120, env=None):
         return 127, "", str(e)
 
 
+def noise_folder(regex, path):
+    """What makes `path` build or tool output, or None. The noise pattern is written for `git status`
+    entries, where an untracked folder appears once with a trailing slash ("build/"); a file list names
+    every file, so each folder above the file is tried the same way, then the file itself (for "\\.log$").
+    Returns that folder ("Sources/build/") or "(by file name)"."""
+    parts = path.rstrip("/").split("/")
+    for i in range(1, len(parts) + (1 if path.endswith("/") else 0)):
+        folder = "/".join(parts[:i]) + "/"
+        if regex.search(folder):
+            return folder
+    if not path.endswith("/") and regex.search(path):
+        return "(by file name)"
+    return None
+
+
 class Git:
     def __init__(self, cfg):
         self.root = cfg.resolve(cfg.get("git_root"))
@@ -152,8 +240,26 @@ class Git:
                 path = path.split(" -> ", 1)[1]
             path = path.strip('"')
             files.append({"status": code.strip() or code, "path": path,
-                          "noise": code == "??" and bool(self.noise.search(path))})
+                          "noise": code == "??" and noise_folder(self.noise, path) is not None})
         return files, None
+
+    def untracked(self, cwd, keep=()):
+        """Every new (untracked, not ignored) file in a worktree, one entry per FILE, split into the files
+        to save and the files left out as build or tool output. The same noise pattern the report uses
+        decides; a `keep` folder overrides it. Returns (kept, left_out {folder: [paths]}, error)."""
+        rc, out, err = self("ls-files", "--others", "--exclude-standard", "-z", cwd=cwd, timeout=180)
+        if rc != 0:
+            return None, None, (err.strip() or f"git ls-files exit {rc}")
+        keep = [k.strip("/") for k in keep if k.strip("/")]
+        kept, left = [], {}
+        for p in (x for x in out.split("\0") if x):
+            folder = noise_folder(self.noise, p)
+            if folder is None or any(p == k or p.startswith(k + "/") for k in keep):
+                kept.append(p)
+            else:
+                left.setdefault(folder, []).append(p)
+        return kept, left, None
+
 
     def area(self, path):
         parts = path.split("/")
@@ -297,6 +403,40 @@ def git_section(git):
 
 # ---------------------------------------------------------------- processes
 
+def launched_program(words):
+    """For a launcher's argument words (after the launcher itself): the program it runs, or None.
+    `-m pytest` -> pytest; `run pytest`, `x jest`, `jest --watch` -> pytest / jest; `/path/to/pytest` -> pytest.
+    Options are skipped; an option's own value (`-c conf`) may be taken for the program, which can only
+    produce a name that is then checked against `execs`."""
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w == "-m":
+            return words[i + 1] if i + 1 < len(words) else None
+        if w.startswith("-") or w in LAUNCHER_VERBS or "=" in w:
+            i += 1
+            continue
+        return os.path.basename(w)
+    return None
+
+
+def process_match(cmd, execs, scripts):
+    """Which configured exec or script a command line is, or None. The program is the first word, or for
+    a launcher (`python3 -m unittest`, `npx jest`, `uv run pytest`) the program it launches. Arguments
+    are never matched against execs, so `grep pytest notes.md` is not a test run."""
+    words = cmd.split()
+    if not words:
+        return None
+    exe = os.path.basename(words[0])
+    if exe in execs:
+        return exe
+    if LAUNCHER_RE.match(exe):
+        prog = launched_program(words[1:])
+        if prog in execs:
+            return prog
+    return next((s for s in scripts if s in cmd), None)
+
+
 def processes(cfg):
     execs = set(cfg.get("processes", "execs", default=DEFAULT_EXECS))
     scripts = cfg.get("processes", "scripts", default=[])
@@ -316,7 +456,7 @@ def processes(cfg):
             continue
         if any(i in cmd for i in ignore):
             continue
-        match = exe if exe in execs else next((s for s in scripts if s in cmd), None)
+        match = process_match(cmd, execs, scripts)
         if match:
             hits.append({"pid": int(pid), "elapsed": etime, "match": match, "command": cmd[:200]})
     return hits
@@ -608,6 +748,13 @@ def n_or_unknown(n):
     return "UNKNOWN" if n is None else n
 
 
+def split_branches(branches_):
+    """(open, leftovers). A branch whose count failed (None) is open, never a leftover: leftovers are
+    offered for deletion in the handoff, so only a measured 0 qualifies."""
+    return ([b for b in branches_ if b["ahead_of_main"] != 0],
+            [b for b in branches_ if b["ahead_of_main"] == 0])
+
+
 def human(r, git):
     L = []
     g = r["git"]
@@ -653,10 +800,7 @@ def human(r, git):
         for a, fs in sorted(group(git, rw).items()):
             L.append(f"      {a}: {len(fs)}  " + ", ".join(f"{f['status']} {Path(f['path']).name}" for f in fs[:4]) + (" ..." if len(fs) > 4 else ""))
     L.append("")
-    # A branch whose count failed (None) is listed as open, never as a leftover: leftovers are
-    # offered for deletion in the handoff, so only a measured 0 qualifies.
-    ahead = [b for b in g["branches"] if b["ahead_of_main"] != 0]
-    merged = [b for b in g["branches"] if b["ahead_of_main"] == 0]
+    ahead, merged = split_branches(g["branches"])
     attached = {w.get("branch") for w in g["worktrees"] if w.get("branch")}
     L.append(f"BRANCHES  {len(ahead)} with commits not on {g['main']}; {len(merged)} fully on {g['main']} (leftovers)")
     for b in ahead:
@@ -744,14 +888,48 @@ def human(r, git):
     return "\n".join(L)
 
 
-def main():
+def untracked_report(git, worktree, out_path, keep, as_json):
+    """--untracked-list: write the files to save, and say what was left out and why, so a saved copy can
+    never drop real work silently (both counts in step 3 come from this one list)."""
+    kept, left, err = git.untracked(worktree, keep)
+    if err:
+        print(f"carry-on: cannot list new files in {worktree}: {err}", file=sys.stderr)
+        return 1
+    Path(out_path).write_bytes(b"".join(p.encode("utf-8") + b"\0" for p in kept))
+    n_left = sum(len(v) for v in left.values())
+    if as_json:
+        print(json.dumps({"worktree": worktree, "list": out_path, "kept": len(kept), "keep": keep,
+                          "left_out": {k: {"count": len(v), "examples": v[:3]} for k, v in sorted(left.items())}},
+                         indent=2))
+        return 0
+    L = [f"UNTRACKED  {worktree}",
+         f"  to save: {len(kept)} new file(s), listed in {out_path}",
+         f"  left out as build or tool output: {n_left} file(s)" + (":" if left else "")]
+    for folder, paths in sorted(left.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        L.append(f"    {folder}  {len(paths)}  (e.g. {', '.join(paths[:2])})")
+    if left:
+        L.append("  If a left-out folder holds work rather than build output or tool state, run again with "
+                 "--keep <folder>.")
+    print("\n".join(L))
+    return 0
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Measure what is open before a session hands off (read-only).")
     ap.add_argument("--config", help="config JSON (default: $CARRY_ON_CONFIG, then .carry-on.json / .claude/carry-on.json walking up)")
     ap.add_argument("--json", action="store_true", help="print JSON instead of the summary")
     ap.add_argument("--baseline", choices=["today", "newest"], default="today",
                     help="ledger diff baseline: earliest backup made today (default) or the newest backup")
     ap.add_argument("--no-gate", action="store_true", help="skip the gate checks")
-    a = ap.parse_args()
+    ap.add_argument("--untracked-list", metavar="WORKTREE",
+                    help="write WORKTREE's new files to save (NUL-separated) to --out, and report what was left out")
+    ap.add_argument("--out", metavar="LIST", help="with --untracked-list: the list file to write")
+    ap.add_argument("--keep", action="append", default=[], metavar="FOLDER",
+                    help="with --untracked-list: save files under FOLDER (relative to the worktree) even if they "
+                         "match the noise pattern; repeatable")
+    a = ap.parse_args(argv)
+    if a.untracked_list and not a.out:
+        ap.error("--untracked-list needs --out LIST")
     path = find_config(a.config)
     if not path or not path.is_file():
         print("carry-on: no config found. Pass --config, set CARRY_ON_CONFIG, or add .carry-on.json "
@@ -763,6 +941,8 @@ def main():
         print(f"carry-on: bad config {path}: {e}", file=sys.stderr)
         return 2
     git = Git(cfg)
+    if a.untracked_list:
+        return untracked_report(git, a.untracked_list, a.out, a.keep, a.json)
     if not git.main_exists():
         print(f"carry-on: bad config {path}: no local branch \"{git.main}\" in {git.root} "
               f"(set \"main_branch\"; the default is \"main\"). Without it, every branch would "

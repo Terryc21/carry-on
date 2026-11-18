@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Step 3's saved copy no longer drops new files silently. The untracked list now comes from
+  `session_inventory.py --untracked-list`, which filters with the project's `untracked_noise_regex`
+  (the same pattern as the report) and prints a "left out" line naming each skipped folder; `--keep`
+  saves a skipped folder. Before, a filter written into SKILL.md left out every new file under
+  `.claude/`, `build/` or `dist/`, and the count check passed because both counts used the filtered
+  list (reproduced: a new `.claude/commands/` file was missing from the tarball, counts 2 = 2).
+- A mistake in an optional config section (`ledgers.verifier` and `gate` without `dir`, a
+  `value_regex` with no capture group, a command given as a string, an invalid regex) is reported as
+  a bad config, exit 2. Before, the first two crashed with a traceback partway through the run.
+- The RUNNING list finds test runs started through a launcher: `python3 -m pytest`,
+  `python3 -m unittest`, `npx jest`, `uv run pytest`. Before, only the command's first word was
+  checked. `unittest` is in the default list.
+- First tests: `tests/test_session_inventory.py`, 27 tests on throwaway git repositories.
+- Step 4's transcript finder now searches for the header as a transcript stores it (JSON-escaped,
+  `\"` for each quote, non-ASCII kept). The raw header, which contains the session name in quotes,
+  never matched, so every handoff would have left the transcript line out. Retested with a header
+  holding quotes and `·`: one match, the writing session; the raw form matched none.
+- The archive "Still in use" check now has a snippet that counts only what a person wrote after the
+  handoff. Tool results, loaded skill text and app notices are also logged as user records (153 of
+  187 in one transcript) and would have marked every candidate Hold.
+- Step 0 no longer says step 7 might offer to archive the handing-off session; it never does.
 - README: the `status_format: "collabo"` option is described as a parser for one private, unpublished
   review tool, to be left unset. Before, it read as an option any reader could use.
 - New "Where it runs" section: which steps need the desktop app's session tools (starting the next
