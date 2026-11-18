@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- A handed-off session is no longer offered for archiving at its own handoff. It stays open through
+  the next two handoffs and is offered at the third, by title; only the user's words naming it archive
+  it. Before, step 7 offered "archive this session" at once, which is when the least is known about
+  what the next session will need from it, and in the desktop app it also archived the next session
+  whenever that one was idle.
+- Each archive offer shows a verdict measured during the handoff, Safe or Hold, with its reasons:
+  uncommitted work nothing carries, use after its handoff, unanswered questions, sessions still
+  attached. Hold sessions get no archive button; the user can still name one to archive it. A closing
+  note says that archiving can be undone and transcripts stay searchable, but not forever.
+- At handoff, the next session is detached once started, so it is not archived with the old one and
+  no longer wakes it; the old session's title is marked "handed off → <next>".
+- A session running in an app-made worktree never starts the next session in that worktree.
+- The continuation block gains "Made or found this session" (full paths), an optional kept-passages
+  file for prose, accepted decisions or evidence that exist only in the conversation, and the
+  session's transcript path, found by searching for the block's own header line.
+- New section, "Getting something back from an earlier session": continuation blocks, then the
+  session itself if open, then its transcript, then a search across sessions (archived ones
+  included), and restoring a session only to continue it.
+- What archiving does is now stated, from the desktop app's tool descriptions, in the new "When a
+  handed-off session is archived" section, replacing step 7's "not measured" note.
 - The handoff now ends by offering to start the next session (step 6, and the first option of
   step 7's question), with a brief written from the continuation block. Before, step 6 said "If the
   user wants it now, offer it", which gave no trigger, so handoffs ended without one.

@@ -37,12 +37,23 @@ It never commits, pushes, archives, deletes or discards anything. Those stay que
    restating it, then runs the file's lint if you have one.
 6. **Names the next session** from a pattern such as `MyApp {number}{letter}` (3a, 3b ... 3z, 4a),
    and offers to start it with a brief written from the continuation block; you start it with one click.
-   It starts fresh, and in a place where it can see any work you chose not to commit.
+   It starts fresh, and in a place where it can see any work you chose not to commit. Once it has
+   started, it is detached from the old session, and the old session's title is marked
+   "handed off → <next>".
 7. **Asks you** about committing the session's own work first, then about anything that would close
    or remove something.
 8. **Stands down.** The old session stops writing once the handoff is done, even when the new
    session's progress wakes it. If you take the work back, it adds a line to the continuation file
    saying so before its next edit.
+9. **Keeps old sessions within reach.** A handed-off session is not archived at its handoff. It stays
+   open through the next two handoffs and is offered for archiving at the third, by name, and only
+   your approval archives it. Each offer carries a measured verdict: **Safe** (nothing uncommitted
+   left uncarried, not used since its handoff, no open questions, nothing still attached to it) or
+   **Hold**, with each reason and what would clear it. Only Safe sessions get an archive button.
+10. **Gets things back.** Each handoff block lists the files the session made or found, any passages
+    worth keeping (saved to a file), and the session's transcript file. Ask any later session for a
+    path or passage from an earlier one; it looks in the blocks, then the transcript, then a search
+    across sessions, archived ones included, without restoring anything.
 
 ## Install
 
@@ -102,6 +113,8 @@ not a gate.
 - Whether a detached worktree's HEAD is on the server (branches are checked; detached HEADs are
   checked against local main and cached remote refs only).
 - Coverage hints are name mentions, not proof that the work is described.
+- How long transcripts stay on disk. They outlive archiving but not deletion, and old ones are
+  removed eventually, so anything needed for long belongs in a file the handoff block lists.
 
 ## Licence
 
