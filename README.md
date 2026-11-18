@@ -116,6 +116,40 @@ not a gate.
 - How long transcripts stay on disk. They outlive archiving but not deletion, and old ones are
   removed eventually, so anything needed for long belongs in a file the handoff block lists.
 
+## More Claude Code skills
+
+Other skills from the same author, each in its own repository.
+
+**Working with Claude Code**
+- [prompter](https://github.com/Terryc21/prompter): rewrites a prompt for clarity before it runs, and
+  only when a rewrite would help.
+- [unforget](https://github.com/Terryc21/unforget): one ledger per project for deferred work, so
+  nothing you put off gets lost between releases.
+- [inspect-before-install](https://github.com/Terryc21/inspect-before-install): audits a third-party
+  repository before you run its install command.
+- [skill-reviewer](https://github.com/Terryc21/skill-reviewer): candid reviews of Claude Code skills,
+  with file and line citations and ranked actions.
+
+**Finding bugs in Swift and SwiftUI apps**
+- [radar-suite](https://github.com/Terryc21/radar-suite): five audit skills and a capstone grade,
+  run as one pipeline, that find bugs before your users do.
+- [workflow-audit](https://github.com/Terryc21/workflow-audit): traces SwiftUI user flows for dead
+  ends, broken promises and miswired data.
+- [bug-prospector](https://github.com/Terryc21/bug-prospector): looks for the bugs that
+  pattern-based auditors miss, such as broken assumptions, state-machine gaps and boundary conditions.
+- [bug-echo](https://github.com/Terryc21/bug-echo): after you fix a bug, finds and rates other
+  instances of the same defect, and fixes them only with your approval.
+- [one-star-risk](https://github.com/Terryc21/one-star-risk): re-scores audit findings by how likely
+  each one is to earn a one-star App Store review.
+- [sitrep](https://github.com/Terryc21/sitrep): A to F grades for an iOS or Swift codebase across
+  nine categories, reported once for engineers and once for the people who fund them.
+
+**Learning**
+- [tutorial-creator](https://github.com/Terryc21/tutorial-creator): annotated code-reading lessons
+  built from your own codebase, with a quiz and a vocabulary you keep.
+- [lexicon](https://github.com/Terryc21/lexicon): collects unfamiliar terms from what you read and
+  work on into subject glossaries.
+
 ## Licence
 
 Apache 2.0. See [LICENSE](LICENSE).
