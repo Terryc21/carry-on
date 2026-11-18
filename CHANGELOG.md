@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- README: the `status_format: "collabo"` option is described as a parser for one private, unpublished
+  review tool, to be left unset. Before, it read as an option any reader could use.
 - New "Where it runs" section: which steps need the desktop app's session tools (starting the next
   session from a card, detaching it, marking the old session, archiving, transcript search) and what
   happens elsewhere. A missing desktop-only tool skips its step; it never stops a handoff. The

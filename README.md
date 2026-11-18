@@ -89,7 +89,7 @@ names walking up from the current directory. Relative paths resolve against the 
 | `safe_copy_dir` | no | Where patches and bundles of uncarried work are saved. |
 | `ledgers` | no | `dir`, `gate` (ledgers run through `verifier`), `diff` (ledgers diffed against `<name>.bak*` backups), `verifier`, `verifier_version_file`. The verifier is called as `verifier --file <ledger> --dir <dir>` and must print JSON with `ship_ready` and `this_open`, as [unforget](https://github.com/Terryc21/unforget)'s `verify_ledger.py` does. |
 | `extra_gate_checks` | no | Each: `name`, `command`, `cwd`, `value_regex` (one capture group), `pass_value`, `show_lines_regex`. |
-| `reviews` | no | `status_command` (run and shown; `status_format: "collabo"` parses that tool's status output), `status_file` (a markdown file with a `live_section` of `### item` entries carrying `- **Next owner:** …` lines). |
+| `reviews` | no | `status_command` (run and its output shown as is; `status_format: "collabo"` parses the output of one private review tool, not yet published, so leave `status_format` unset), `status_file` (a markdown file with a `live_section` of `### item` entries carrying `- **Next owner:** …` lines). |
 | `coverage_sources` | no | `{label: path}` files searched for worktree and branch names. |
 | `processes` | no | `execs` (process names that count as a run), `scripts` (substrings of a command line), `ignore`. |
 | `area_depth2`, `untracked_noise_regex` | no | Grouping and noise tuning. |
