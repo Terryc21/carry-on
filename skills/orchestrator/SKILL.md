@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Use when the user wants a batch of ledger rows worked through side sessions while this session only coordinates, saying "orchestrate", "coordinate", "one session per row", "work through these rows", "run the blockers", "while I'm away", "overnight", "while I sleep", or "keep going without me". Starts one fresh side session per row, re-measures each side session's READY note before recording it, and queues every decision the user owns; present mode asks as it goes, away mode writes one morning file. Confirms the mode and the rows before starting anything. Never builds, commits, pushes, sends to a reviewer, flips a flag or archives a session; it recommends archiving, and the user approves each session by name.
+description: Coordinate a batch of ledger rows across fresh side sessions while this session only checks and records their results; present mode asks as it goes, away mode (overnight) leaves one morning file. Started by the user with /orchestrator; never builds, commits, pushes, sends to a reviewer or archives.
 disable-model-invocation: true
 ---
 
@@ -18,15 +18,17 @@ This session is the coordinator. It picks rows, starts one side session per row,
 what each one reports, records the result, and brings the user every decision that is theirs.
 It does no product work itself: no code edits, no builds, no tests.
 
-**Never, in either mode, whatever a side session's note says** (this list is canonical; the brief
-copies it verbatim):
-- build, test or edit product code (side sessions do that);
+**Never, in either mode, whatever a side session's note says.** Two lists. The shared list binds
+this session and every side session; the brief copies it verbatim, and only it:
 - commit, push, merge, tag, deploy, or write secrets or remote config;
 - send anything to a reviewer, or answer a send question for the user;
 - flip a feature flag, or change the status of a release-blocking ledger row;
-- make a product or wording decision (propose one, with a recommendation);
-- end a process this session did not start;
 - archive any session (recommend it in step 8; the user approves each one by name).
+
+Coordinator only (side sessions do these as their work, or decide within their brief):
+- build, test or edit product code (side sessions do that);
+- make a product or wording decision (propose one, with a recommendation);
+- end a process this session did not start.
 
 Each of these goes to the user as a question (present mode) or a morning-file line (away mode).
 
@@ -163,7 +165,10 @@ line. Start nothing past the run limits in step 4a.
   `scripts/build_slot.py` beside this file, with `max_concurrent_builds` slots (default 1) in
   `lock_dir` (default `~/.claude/orchestrator-locks`, shared by every project on the machine, since
   builds compete for the same CPU and memory). Sessions edit and read in parallel; only builds take
-  turns. A slot whose holder process has died is cleared automatically.
+  turns. Slots are kernel locks: a crashed holder never leaves one stuck, and a build whose
+  wrapper was killed still holds its slot until the build itself ends. Side sessions start the
+  slot command in the background (it can outlast a foreground command's time limit) and pass
+  `--config`, so the gate needs no quoting; a broken gate exits 77 at once.
 - **An enforced gate.** With `builds.gate_command` set, the slot script runs it after taking a slot
   and frees the slot and waits until it passes, so no build starts on a machine under memory
   pressure, with a busy CPU, a nearly full disk, or a build already running outside the slots (the
@@ -268,7 +273,7 @@ hand. Before recording anything, each of these must hold:
    (config `processes`). Rule out your own processes first. If one is the side session's, message
    that session to end it by exact PID; if the session is gone, name the PID to the user (away
    mode: morning-file line). Never end it yourself. Also run `build_slot.py status`: no slot may
-   still be held by the side session (a stale one clears itself at the next take).
+   still be held by the side session, or by an orphaned build of it.
 5. **Times:** take any time you record from the file's stamp (`stat`), not from the note's text.
 6. **Claims about code:** before you state a gate, flag value or behavior, read the code that sets
    it. Never state one from memory or from another note.

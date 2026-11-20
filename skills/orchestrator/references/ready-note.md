@@ -30,7 +30,8 @@ Write every path and hash in backticks, one path and one full hash per line, so 
 `measure_ready.py check` can read them. Compute the worktree fingerprint as your last act, after
 every edit: any later change to the worktree makes the coordinator's check fail.
 
-Base: <full commit>. Stacked on: <patches with hashes, landing order> | not stacked.
+Base: <full commit>. Stacked on, in landing order (one patch per line, or "not stacked"):
+- `<absolute patch path>` `<full hash>`
 Ids: <decision, handoff, ready ids from the review skill, if any>.
 
 ## Checks

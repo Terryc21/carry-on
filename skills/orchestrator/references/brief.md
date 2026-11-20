@@ -35,9 +35,14 @@ Read first: <the row's ledger entry, its design file with SHA-256 to check, prio
 Worktree setup: <config worktree_setup steps, e.g. link an untracked secrets file>.
 
 Builds take turns. Run every build or test command through the build slot, never directly:
-  python3 -I "<skill dir>/scripts/build_slot.py" run --lock-dir "<builds.lock_dir>" --slots <builds.max_concurrent_builds> --wait-minutes <builds.lock_wait_minutes> --gate '<builds.gate_command>' <if builds.abort_at_pressure_level: --abort-at-pressure-level <it> --abort-after-seconds <builds.abort_after_seconds> --abort-grace-seconds <builds.abort_grace_seconds>> --label "<short name>" -- <your command>
+  python3 -I "<skill dir>/scripts/build_slot.py" run --config "<absolute path of the project config>" --label "<short name>" -- <your command>
+The config supplies the lock folder, slot count, wait time, gate and memory-pressure abort, so
+nothing needs quoting. Start it as a background command and wait for it to exit: it may wait up to
+builds.lock_wait_minutes for a slot and then run a long build, both longer than a foreground
+command is allowed to run, and a foreground command cut off by its time limit loses the result.
 The slot runs the machine gate itself and will not start your build until it passes; record each
-"gate not passed" line and how long you waited. <If no gate_command: put these checks inside the
+"gate not passed" line and how long you waited. Exit 77 means the gate command itself is broken
+and nothing ran: record it and stop at a still point; the coordinator fixes the config. <If no gate_command: put these checks inside the
 command it runs instead: <config build_gate checks>.> Exit 75 means no slot came free or the gate
 never passed in time, and nothing ran: record it and stop at a still point rather than building
 outside a slot. Exit 76 means the machine hit critical memory pressure and the slot stopped your
@@ -48,8 +53,10 @@ stop at a still point. A build stopped this way proves nothing about your code.
 Simulators: use one, named after your short name, and shut it down when you write your
 READY note. The coordinator may ask you to shut it down sooner when too many are booted.
 
-Never: <copy the Never list from SKILL.md verbatim>. Also never edit any ledger or review log: the
-coordinator records; the user decides.
+Never: <copy SKILL.md's shared Never list verbatim, and only that list; never the coordinator-only
+one, which forbids the work this brief assigns>. Also never edit any ledger or review log: the
+coordinator records; the user decides. A product or wording choice goes into your READY note as an
+open decision with your recommendation; build with the recommended choice and mark it provisional.
 
 <Only if config review.skill is set and a reviewer will read this row's result: "Prepare the round
 with <review.skill>'s own preparation steps (for collabo: its section 'Preparing a round without it

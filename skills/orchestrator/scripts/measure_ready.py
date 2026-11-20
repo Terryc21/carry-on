@@ -5,7 +5,7 @@
   measure_ready.py worktree-hash WORKTREE
 
 check reads the note and measures what it claims, printing one line per check:
-  PASS / FAIL  a claim measured now (exit 1 if any FAIL)
+  PASS / FAIL  a claim measured now (exit 1 if any FAIL; exit 3 if nothing at all passed)
   INFO         a reading the coordinator must judge (processes, slots, the note's file stamp)
   SKIP         a check the note or config gives nothing to measure with
 
@@ -105,6 +105,7 @@ def line_path_after(text, label):
 
 def check_hashes(text):
     seen = set()
+    unpaired = 0
     for line in text.splitlines():
         pairs = []
         m = SUM_LINE.match(line)
@@ -114,6 +115,12 @@ def check_hashes(text):
             paths, hashes = BACKTICK_PATH.findall(line), BACKTICK_HASH.findall(line)
             if len(paths) == 1 and len(hashes) == 1:
                 pairs.append((paths[0], hashes[0]))
+            elif paths and hashes:
+                # Several paths or hashes on one line: which hash belongs to which path is a
+                # guess, so measure none of them and say so.
+                unpaired += 1
+                report("SKIP", "hashes", f"could not pair {len(paths)} path(s) with {len(hashes)} "
+                       f"hash(es) on one line; measure by hand or put one per line: {line.strip()[:120]}")
         for path, want in pairs:
             if (path, want) in seen:
                 continue
@@ -124,7 +131,7 @@ def check_hashes(text):
             got = sha256(path)
             report("PASS" if got == want else "FAIL", "hashes",
                    f"{path}" + ("" if got == want else f": note {want[:12]}, now {got[:12]}"))
-    if not seen:
+    if not seen and not unpaired:
         report("SKIP", "hashes", "no absolute path paired with a full SHA-256 on one line")
 
 
@@ -137,7 +144,13 @@ def check_worktree(text):
     if not os.path.isdir(wt):
         report("FAIL", "worktree", f"{wt}: missing")
         return
-    got, n, head = worktree_hash(wt)
+    try:
+        got, n, head = worktree_hash(wt)
+    except (subprocess.CalledProcessError, OSError) as e:
+        err = getattr(e, "stderr", b"") or b""
+        report("FAIL", "worktree", f"{wt}: cannot read it as a git worktree "
+               f"({err.decode(errors='replace').strip()[:120] or e})")
+        return
     ok = got == m.group(1)
     report("PASS" if ok else "FAIL", "worktree",
            f"{wt} ({n} changed files, head {head[:8]})" + ("" if ok else ": changed since the note"))
@@ -158,8 +171,10 @@ def check_fingerprint(text, cfg, skip):
     except (OSError, subprocess.TimeoutExpired) as e:
         report("FAIL", "fingerprint", f"command failed: {e}")
         return
-    ok = r.returncode == 0 and m.group(1).strip() in r.stdout
-    detail = m.group(1).strip() if ok else f"note `{m.group(1).strip()}`, now `{(r.stdout or r.stderr).strip()[:200]}`"
+    lines = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    now = lines[-1] if lines else ""
+    ok = r.returncode == 0 and now == m.group(1).strip()  # exactly, as SKILL.md step 5 says
+    detail = m.group(1).strip() if ok else f"note `{m.group(1).strip()}`, now `{(now or r.stderr.strip())[:200]}`"
     report("PASS" if ok else "FAIL", "fingerprint", detail)
 
 
@@ -207,9 +222,14 @@ def check(a):
     info_slots(cfg)
     stamp = time.strftime("%m/%d/%Y %H:%M:%S %Z", time.localtime(os.stat(a.note).st_mtime))
     report("INFO", "stamp", f"note file modified {stamp}")
-    fails = results.count("FAIL")
-    print(f"---- {fails} failed, {results.count('PASS')} passed, {results.count('SKIP')} skipped")
-    return 1 if fails else 0
+    fails, passes = results.count("FAIL"), results.count("PASS")
+    print(f"---- {fails} failed, {passes} passed, {results.count('SKIP')} skipped")
+    if fails:
+        return 1
+    if not passes:
+        print("---- nothing was measured: re-measure this note by hand (exit 3)")
+        return 3
+    return 0
 
 
 def main():

@@ -22,35 +22,57 @@ runs or a path is used:
 
 ## Fields
 
-| Field | Required? | Used in | What it is | If null or missing |
-|---|---|---|---|---|
-| `project` | required | everywhere | The project's name, used in reports | Stop |
-| `git_root` | required | step 1 | The repository root | Stop |
-| `main_branch`, `remote` | required | step 1 | Where the base commit is measured (`git ls-remote <remote> <main_branch>`) | Stop |
-| `user_name` | optional | morning file, questions | How to address the user | "you" |
-| `reviewer_names` | optional | step 7 | Names used for reviewer sends | Sends are listed without a name |
-| `session_title_pattern` | required | step 3 | Side-session titles, e.g. `MyApp {number}{letter}` | Stop |
-| `notes_dir` | required | steps 2, 3, 4a, 5 | Where READY notes go: `"app"` means the shared notes folder the desktop app gives this group of sessions; otherwise an absolute path | Stop |
-| `morning_file` | required in away mode | step 7 | The away-mode decision file | Away mode refuses to start |
-| `standing_permissions_source` | optional | step 8 | The user's written permission to start successors | No successors: each one becomes a question |
-| `carry_on_config` | optional | steps 8, end | carry-on's config, for still points and this session's own handoff | Hand off by hand, said in the report |
-| `models.build`, `models.design` | optional | step 2 | Models used only when the user has no model-routing rule | Ask which model (away mode: do not start the row) |
-| `successor_at_context_pct` | optional | step 8 | Context level that sends the next round to a successor | 60 |
-| `builds.*` | optional | step 3 | Parallel-build caps, slot lock folder, gate command, watched disks, memory-pressure abort; see SKILL.md step 3 | Defaults in SKILL.md; no `gate_command` means the brief's prose checks only; `abort_at_pressure_level` 0 or missing means no abort |
-| `limits.*` | optional | step 4a | Timer, stall, attempt and run limits | Defaults in SKILL.md step 4a |
-| `ledgers.dir`, `ledgers.files` | optional | steps 0, 1, 6 | Where the ledgers are and which ones the run reads and writes | No ledger: rows come only from the user, and step 6.1 records nothing (the morning file carries the text instead) |
-| `ledgers.backup_pattern` | required with ledgers | step 6.1 | Backup file name before any ledger edit | Stop before the first ledger write |
-| `ledgers.verifier` | optional | steps 1, 6.1 | Command that checks a ledger and prints JSON | Skip the gate reading and the after-write check; say so |
-| `ledgers.status_cell_budget` | optional | step 6.1 | Soft and hard character limits for a status cell | No length check; say so |
-| `ledgers.release_blocking_marker` | optional | steps 0, 6.1 | Text marking a release-blocking row, e.g. `🚢 THIS` | No row is treated as release-blocking; step 0 proposes rows in ledger order |
-| `review.skill` | optional | brief, steps 5, 6.2, 7 | The review skill side sessions prepare rounds with | No review rounds: no fingerprint, no review log, no sends |
-| `review.status_command` | optional | step 1 | Prints the review state | Skip that reading |
-| `review.fingerprint_command` | optional | step 5 | Recomputes a handoff's fingerprint (`{handoff}`) | Fingerprint check skipped, said in the record |
-| `review.edit_command` | optional | step 6.2 | The review skill's own tool for editing its log | Step 6.2 skipped; never hand-edit the log instead |
-| `review.status_file` | optional | step 2 | The review log, checked for a live entry on the row | Ownership check uses sessions and ledger only |
-| `board.url`, `board.build_command`, `board.upload` | optional | step 6.3 | The status board, its build command, and plain-words upload steps the coordinator follows | Board refresh skipped |
-| `build_gate` | optional | brief | Plain-words gate checks, used only when `builds.gate_command` is missing | No gate at all; say so in step 0 |
-| `processes` | optional | steps 4a, 5 | Build and tool process names to look for when re-measuring | Stray-process reading skipped |
-| `single_writer_files` | optional | step 2 | Files every row edits, shared only by mechanical merge | None |
-| `worktree_setup` | optional | brief | Steps a fresh worktree needs before it can build | None |
-| `project_rules` | optional | setup, brief | Project rules the coordinator and every side session follow | None |
+Types: *string*, *number*, *list of strings*, *argv* (a list of strings run without a shell: the
+first is the program, so a single string would be run as one program name), *shell string* (one
+string run by a shell, quoting and all). A default applies when the field is missing or null.
+
+| Field | Type | Required? | Default | Used in | What it is | If null or missing |
+|---|---|---|---|---|---|---|
+| `project` | string | required | none | everywhere | The project's name, used in reports | Stop |
+| `git_root` | string (path) | required | none | step 1 | The repository root | Stop |
+| `main_branch`, `remote` | string | required | none | step 1 | Where the base commit is measured (`git ls-remote <remote> <main_branch>`) | Stop |
+| `user_name` | string | optional | "you" | morning file, questions | How to address the user | Default |
+| `reviewer_names` | list of strings | optional | [] | step 7 | Names used for reviewer sends | Sends listed without a name |
+| `session_title_pattern` | string | required | none | step 3 | Side-session titles, e.g. `MyApp {number}{letter}`. The next title: read every live and archived title with `list_sessions`, take the highest number and letter, and count up one letter (after z, number plus one and back to a). A side session's short name is its title's filled-in part | Stop |
+| `notes_dir` | string | required | none | steps 2, 3, 4a, 5 | Where READY notes go: an absolute path, or `"app"` for the shared notes folder the desktop app gives this group of sessions (its path appears in this session's instructions; read it from there, and if it is not given, use an absolute path instead) | Stop |
+| `morning_file` | string (path) | required in away mode | none | step 7 | The away-mode decision file | Away mode refuses to start |
+| `standing_permissions_source` | string (path) | optional | none | step 8 | The user's written permission to start successors | No successors: each becomes a question |
+| `carry_on_config` | string (path) | optional | none | steps 8, end | carry-on's config, for still points and this session's own handoff | Hand off by hand, said in the report |
+| `models.build`, `models.design` | string | optional | none | step 2 | Models used only when the user has no model-routing rule | Ask (away mode: do not start the row) |
+| `successor_at_context_pct` | number | optional | 60 | step 8 | Context level that sends the next round to a successor | Default |
+| `builds.max_parallel_builders` | number | optional | 3 | step 3 | Build rows running at once | Default |
+| `builds.max_concurrent_builds` | number | optional | 1 | step 3, slot | Build slots on the machine. With a gate that refuses while any build process runs (`--no-process xcodebuild`), more than 1 has no effect: the gate holds every second build | Default |
+| `builds.lock_dir` | string (path, local disk) | optional | `~/.claude/orchestrator-locks` | slot | Folder of slot lock files, shared by every project on the machine | Default |
+| `builds.lock_wait_minutes` | number | optional | 60 | slot | How long a build waits for a slot and a passing gate | Default |
+| `builds.gate_command` | shell string | optional | none | slot | Must exit 0 before a build starts; exit 2, 126 or 127 means the gate itself is broken (slot exits 77). `scripts/machine_gate.py check ...` is a ready gate | Only the brief's prose checks (`build_gate`); said in step 0 |
+| `builds.watch_disks` | list of strings (paths) | optional | [] | step 4a | Disks the load watch reads | No disk watch |
+| `builds.abort_at_pressure_level` | number | optional | 0 (off) | slot | Memory-pressure level that stops a running build (macOS: 4 = critical) | Off |
+| `builds.abort_after_seconds`, `builds.abort_grace_seconds` | number | optional | 60, 30 | slot | How long pressure must hold before the stop, and the wait between the polite and the forced stop | Defaults |
+| `limits.check_interval_minutes` | number | optional | 30 | step 4a | Timer between stall and load checks | Default |
+| `limits.stall_minutes` | number | optional | 60 | step 4a | No activity for this long means hung | Default |
+| `limits.max_attempts_per_row` | number | optional | 2 | step 4a | Sessions per row, the first included | Default |
+| `limits.max_corrected_notes` | number | optional | 2 | steps 4a, 5 | Corrections a READY note may get | Default |
+| `limits.max_sessions_per_run` | number | optional | 8 | step 4a | Side sessions per run, successors included | Default |
+| `limits.max_run_hours` | number | optional | 10 | step 4a | Run length before new starts stop | Default |
+| `limits.stop_starting_at_plan_pct` | number | optional | 90 | step 4a | Plan usage that stops new starts | Default |
+| `limits.stop_at_pressure_level` | number | optional | 4 | step 4a | Memory pressure that pauses new rows | Default |
+| `limits.max_booted_simulators` | number | optional | 2 | step 4a | Booted simulators before owners are asked to shut theirs | Default |
+| `ledgers.dir` | string (path) | optional | none | steps 0, 1, 6 | Folder holding the ledgers | No ledger: rows only from the user; step 6.1 records nothing (the morning file carries the text) |
+| `ledgers.files` | list of strings | optional | [] | steps 0, 1, 6 | Ledger file names in `ledgers.dir` the run reads and writes | As above |
+| `ledgers.backup_pattern` | string | required with ledgers | none | step 6.1 | Backup name before any ledger edit (`{ledger}`, `{date}`, `{slug}`) | Stop before the first ledger write |
+| `ledgers.verifier` | argv | optional | none | steps 1, 6.1 | Checks a ledger (`{ledger}`) and prints JSON | Skip the gate reading and the after-write check; say so |
+| `ledgers.status_cell_budget` | object `{soft, hard}` of numbers | optional | none | step 6.1 | Character limits for a status cell | No length check; say so |
+| `ledgers.release_blocking_marker` | string | optional | none | steps 0, 6.1 | Text marking a release-blocking row, e.g. `🚢 THIS` | No row treated as release-blocking |
+| `review.skill` | string | optional | none | brief, steps 5, 6.2, 7 | The review skill side sessions prepare rounds with | No review rounds: no fingerprint, no review log, no sends |
+| `review.status_command` | argv | optional | none | step 1 | Prints the review state | Skip that reading |
+| `review.fingerprint_command` | argv | optional | none | step 5 | Prints a handoff's fingerprint (`{handoff}`) as its last line | Fingerprint check skipped, said in the record |
+| `review.edit_command` | argv | optional | none | step 6.2 | The review skill's own tool for editing its log | Step 6.2 skipped; never hand-edit instead |
+| `review.status_file` | string (path) | optional | none | step 2 | The review log, checked for a live entry on the row | Ownership uses sessions and ledger only |
+| `board.url` | string | optional | none | step 6.3 | The status board | Board refresh skipped |
+| `board.build_command` | argv | optional | none | step 6.3 | Rebuilds the board's data | Board refresh skipped |
+| `board.upload` | string (plain words) | optional | none | step 6.3 | Upload steps the coordinator follows by hand | Board refresh skipped |
+| `build_gate` | list of strings (plain words) | optional | [] | brief | Gate checks written out, used only when `builds.gate_command` is missing | No gate at all; said in step 0 |
+| `processes` | list of strings | optional | [] | steps 4a, 5 | Exact process names to look for when re-measuring | Stray-process reading skipped |
+| `single_writer_files` | list of strings (paths) | optional | [] | step 2 | Files every row edits, shared only by mechanical merge | None |
+| `worktree_setup` | list of strings (plain words) | optional | [] | brief | Steps a fresh worktree needs before it can build | None |
+| `project_rules` | list of strings | optional | [] | setup, brief | Rules the coordinator and every side session follow | None |
