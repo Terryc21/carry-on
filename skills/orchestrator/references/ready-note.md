@@ -32,6 +32,10 @@ Ids: <decision, handoff, ready ids from the review skill, if any>.
 One line per check: the command or tool, its result, and the log path. Include the build gate
 readings before each run, and what was left on disk (simulators, build folders) and why.
 
+**Context:** <N>% used (`get_usage` on this session, measured just before writing this note);
+compacted since the brief: <yes | no>. If the tool is missing or unavailable, write "unmeasured"
+and why. The coordinator uses this to decide whether your next round goes to you or a successor.
+
 ## Negative controls
 
 Count; where the predictions file is (written before any control ran); how many matched; each miss

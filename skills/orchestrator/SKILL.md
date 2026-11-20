@@ -117,7 +117,8 @@ line. Start no more rows than the build gate allows to build at once.
 - Do not poll. Side sessions report when they end a turn.
 - A side session's "still waiting" or progress turn gets one line, or none.
 - **A follow-up for a side session goes to that session** (`SendMessage` to its id): it has the
-  context. Never start a new session to finish or fix another's row.
+  context, unless the successor trigger in step 8 fires; then it goes to a successor. Never start
+  a new session to finish or fix another's row for any other reason.
 - A question from a side session: answer it only from decisions already made; otherwise handle it
   per the mode table.
 
@@ -173,7 +174,23 @@ A session can hold something the user wants later (a link, a terminal command, a
 transcript is not kept forever.
 
 **Successors.** Start one only at a still point (carry-on's step 0), from a brief that carries the
-row's READY note and open items.
+row's READY note and open items (and, for a review round, the reviewer's response).
+
+**When a side session needs a successor.** Check at each round boundary, before sending the session
+its next round or follow-up (step 4). Read the context figure in its latest READY note (the side
+session measures itself with `get_usage` when it writes the note; an idle session cannot be read
+from outside, so do not try). Start a successor instead of sending the follow-up when either holds:
+- its context used is at or above `successor_at_context_pct` (config; 60 if the config has none);
+- it has compacted since its brief (its note says so).
+
+If the note has no figure (the tool was missing or unavailable), send the follow-up to the same
+session and say so in one line; never guess a figure. Report each successor in one line with the
+figure that triggered it (away mode: a morning-file line). The old session is then a candidate for
+the archive checks below, never archived by this session.
+
+**The same check for this session.** At each still point between READY notes, measure your own
+context with `get_usage`. At or above the threshold, or after a compaction, hand off through
+carry-on and tell the user which session to talk to.
 
 **When a side session is finished.** All four hold, each measured now, not remembered:
 1. Its READY note passed step 5 and was recorded in step 6.
@@ -222,5 +239,8 @@ Promote, change or retire this skill on evidence. At the revisit, check:
 - Was the model pick wrong for any row (a build that needed a design pass, or the reverse)?
 - How many morning-file lines did the user answer without needing more context?
 - Did the status-cell, time-stamp and code-before-claim checks fire again?
+- What context figures did READY notes report per round, and did the successor trigger fire? Set
+  `successor_at_context_pct` from those numbers (the 60 default is a guess, added before any run
+  measured it).
 
 Record the answers beside this file before changing it.

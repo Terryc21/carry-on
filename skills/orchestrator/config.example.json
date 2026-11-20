@@ -21,6 +21,8 @@
     "design": "opus"
   },
 
+  "successor_at_context_pct": 60,
+
   "ledgers": {
     "dir": "~/code/myapp/docs/ledgers",
     "files": ["UNFORGET.md"],
