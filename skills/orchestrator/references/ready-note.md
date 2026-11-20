@@ -30,7 +30,8 @@ Ids: <decision, handoff, ready ids from the review skill, if any>.
 ## Checks
 
 One line per check: the command or tool, its result, and the log path. Include the build gate
-readings before each run, and what was left on disk (simulators, build folders) and why.
+readings before each run, the wait for a build slot before each run (from `build_slot:` lines),
+and what was left on disk (simulators, build folders) and why.
 
 **Context:** <N>% used (`get_usage` on this session, measured just before writing this note);
 compacted since the brief: <yes | no>. If the tool is missing or unavailable, write "unmeasured"

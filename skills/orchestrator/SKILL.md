@@ -117,8 +117,18 @@ For each candidate row:
 
 `start_session`, context fresh, its own worktree, the model from step 2, a title from the config's
 `session_title_pattern`, and the brief from `references/brief.md` filled in. Report each start in one
-line. Start no more rows than the build gate allows to build at once, and nothing past the run
-limits in step 4a.
+line. Start nothing past the run limits in step 4a.
+
+**Parallel builds, two layers** (config `builds`; defaults apply when it has none):
+- **Cap on builder sessions.** At most `max_parallel_builders` (default 3) build rows run at once.
+  Design passes and read-only rows do not count. Queue the rest; start the next when a builder's
+  READY note is recorded or its row leaves the run.
+- **Build slots on the machine.** The brief makes every build or test run go through
+  `scripts/build_slot.py` beside this file, with `max_concurrent_builds` slots (default 1) in
+  `lock_dir` (default `~/.claude/orchestrator-locks`, shared by every project on the machine, since
+  builds compete for the same CPU and memory). Sessions edit and read in parallel; only builds take
+  turns. A slot whose holder process has died is cleared automatically. The build gate checks still
+  run inside the slot, and catch builds started outside orc (the user's own, another session's).
 
 A failed `start_session`: try once more; if it fails again, the row goes to the mode's decision
 place (present: ask; away: morning-file line) with the error, and the run goes on.
@@ -193,7 +203,8 @@ each of these yourself, in this order:
 4. **Stray processes:** no build, test or tool process the side session started is still running
    (config `processes`). Rule out your own processes first. If one is the side session's, message
    that session to end it by exact PID; if the session is gone, name the PID to the user (away
-   mode: morning-file line). Never end it yourself.
+   mode: morning-file line). Never end it yourself. Also run `build_slot.py status`: no slot may
+   still be held by the side session (a stale one clears itself at the next take).
 5. **Times:** take any time you record from the file's stamp (`stat`), not from the note's text.
 6. **Claims about code:** before you state a gate, flag value or behavior, read the code that sets
    it. Never state one from memory or from another note.
@@ -295,6 +306,8 @@ Promote, change or retire this skill on evidence. At the revisit, check:
 - Did any READY note fail re-measurement? Which step caught it?
 - Did any row collide with another writer despite step 2?
 - Did away mode ever need a decision it could not defer? What happened?
+- How long did side sessions wait for build slots, and did any build collide anyway? Set
+  `max_parallel_builders` and `max_concurrent_builds` from that.
 - Did any side session stall (hung, ended without a note, gone)? Did step 4a's timer catch it, how
   long after it stopped, and did a successor finish the row? Set the `limits` defaults from that.
 - Was the model pick wrong for any row (a build that needed a design pass, or the reverse)? Did

@@ -23,6 +23,13 @@
 
   "successor_at_context_pct": 60,
 
+  "builds": {
+    "max_parallel_builders": 3,
+    "max_concurrent_builds": 1,
+    "lock_dir": "~/.claude/orchestrator-locks",
+    "lock_wait_minutes": 60
+  },
+
   "limits": {
     "check_interval_minutes": 30,
     "stall_minutes": 60,

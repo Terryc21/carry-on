@@ -27,7 +27,11 @@ Read first: <the row's ledger entry, its design file with SHA-256 to check, prio
 
 Worktree setup: <config worktree_setup steps, e.g. link an untracked secrets file>.
 
-Build gate, before every build or test: <config build_gate checks>. Record each reading.
+Builds take turns. Run every build or test command through the build slot, never directly:
+  python3 -I "<skill dir>/scripts/build_slot.py" run --lock-dir "<builds.lock_dir>" --slots <builds.max_concurrent_builds> --wait-minutes <builds.lock_wait_minutes> --label "<session short name>" -- <your command>
+Put the build gate checks inside the command it runs (a chain script is fine): <config build_gate
+checks>. Record each reading and how long you waited for a slot. Exit 75 means no slot came free
+in time and nothing ran: record it and stop at a still point rather than building outside a slot.
 
 Never: <copy the Never list from SKILL.md verbatim>. Also never edit any ledger or review log: the
 coordinator records; the user decides.
