@@ -1,0 +1,40 @@
+# The morning file (away mode)
+
+One dated file per run, at the config's `morning_file` path. It is the first thing the user reads,
+so it holds only what waits on them, each item with a recommendation. Keep it current as READY
+notes arrive; never leave it for the end of the night.
+
+```markdown
+# Morning decisions, <MM/DD/YYYY> (<coordinator session>)
+
+Everything below waits on you. <What was not done overnight: nothing committed, sent, pushed.>
+<Measured baseline: remote main at <commit>, so every base is current | which bases moved.>
+<Fingerprints recomputed at <time from the measurement> and matching their READY notes | which did
+not.> Board: <url>
+
+## 1. Decisions (answer these first; sends wait on some)
+
+| # | Item | Question | Likelihood | Recommended |
+|---|---|---|---|---|
+
+## 2. Reviewer sends, in this order
+
+Each needs your own approval in the session that sends. <Stack and landing order.>
+
+| Order | Item | Waits on | Fingerprint |
+|---|---|---|---|
+
+If a decision above changes a handoff, its fingerprint is recomputed before the send question.
+
+## 3. Other items waiting on you
+
+Landing, device checks, merges, anything else only you can do. One bullet each, with its source note.
+
+## What each ready item changes for the user (before/after)
+
+One bullet per item.
+
+## Rows not started, and why
+
+Each with the decision or condition it waits on.
+```

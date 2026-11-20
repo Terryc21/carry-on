@@ -1,0 +1,68 @@
+# The READY note
+
+Every side session ends by writing one, in the notes folder, named
+`<session short name>-READY-<row>.md`. The coordinator re-measures it before recording anything, so
+every value must be measurable: full paths, full SHA-256 values, commands that can be re-run.
+
+Keep the section order. Write "none" rather than dropping a section.
+
+```markdown
+# <short name> READY: <row> r<round> (<one-line subject>)
+
+None of the brief's Never actions were taken, and no ledger or review log was edited. <Anything
+else not done that the reader might assume was.>
+
+**Fingerprint (verbatim):** `<fingerprint line from the review skill's fingerprint command>`
+<or "none: no reviewer round for this row">
+
+## Paths, hashes, ids
+
+| What | Path | SHA-256 |
+|---|---|---|
+| Handoff / design / draft | <absolute path> | <full hash> |
+| Patch | <absolute path> | <full hash> |
+| Evidence folder | <absolute path> | per-file list at <path> |
+| Worktree (uncommitted) | <absolute path>, branch <name> | n/a |
+
+Base: <full commit>. Stacked on: <patches with hashes, landing order> | not stacked.
+Ids: <decision, handoff, ready ids from the review skill, if any>.
+
+## Checks
+
+One line per check: the command or tool, its result, and the log path. Include the build gate
+readings before each run, and what was left on disk (simulators, build folders) and why.
+
+## Negative controls
+
+Count; where the predictions file is (written before any control ran); how many matched; each miss
+with its explanation; what no test or control covers.
+
+## Fresh-context check
+
+<If one ran: points raised, each with its disposition (fixed, rebutted, deferred, referred);
+whether the fixes got a second pass.>
+
+## Open decisions
+
+One row per decision or open finding. Every row has a likelihood.
+
+| Row | Decision or finding | Likelihood | Before / after for the user | Data at risk | Recommendation |
+|---|---|---|---|---|---|
+
+## Proposed ledger text
+
+The exact text for the coordinator to append, per row it touches. State the status cell's length
+after the append, measured, and the budget it must stay under. New rows: suggested text and
+fields, none created.
+
+## Routing message
+
+<Verbatim from the handoff's last section, in a text block, or "none".>
+
+## Notes for the coordinator
+
+Deviations from the brief or design, self-caught errors and where they are logged, and anything
+the coordinator must not assume.
+```
+
+Do not write a finish time in the text. The coordinator takes times from the file's stamp.

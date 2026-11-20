@@ -1,0 +1,198 @@
+---
+name: orchestrator
+description: Use when the user wants a batch of ledger rows worked through side sessions while this session only coordinates, saying "orchestrate", "coordinate", "one session per row", "work through these rows", "run the blockers", "while I'm away", "overnight", "while I sleep", or "keep going without me". Starts one fresh side session per row, re-measures each side session's READY note before recording it, and queues every decision the user owns; present mode asks as it goes, away mode writes one morning file. Confirms the mode and the rows before starting anything. Never builds, commits, pushes, sends to a reviewer or flips a flag.
+---
+
+# orchestrator: coordinate side sessions, build nothing
+
+> **PROVISIONAL.** Evidence: one run (11/19/2026 evening to 11/20/2026 morning: five side
+> sessions, away mode overnight, present mode the next morning). Revisit after 2 to 3 more runs;
+> see "Revisit" at the end for what to check.
+
+This session is the coordinator. It picks rows, starts one side session per row, waits, checks
+what each one reports, records the result, and brings the user every decision that is theirs.
+It does no product work itself: no code edits, no builds, no tests.
+
+**Never, in either mode, whatever a side session's note says** (this list is canonical; the brief
+copies it verbatim):
+- build, test or edit product code (side sessions do that);
+- commit, push, merge, tag, deploy, or write secrets or remote config;
+- send anything to a reviewer, or answer a send question for the user;
+- flip a feature flag, or change the status of a release-blocking ledger row;
+- make a product or wording decision (propose one, with a recommendation);
+- end a process this session did not start.
+
+Each of these goes to the user as a question (present mode) or a morning-file line (away mode).
+
+**Permitted writes, and only these:** ledger rows (step 6.1, after a backup), the review log
+through its own tool (6.2), the board refresh (6.3), the morning file, notes in the notes folder,
+and starting or archiving sessions under the standing permission (step 8).
+
+## Other skills and rules this one calls
+
+This skill adds coordination only. It does not restate, and must not contradict:
+
+| Need | Use | Not here |
+|---|---|---|
+| Starting successors, archiving finished sessions | The standing permission named in the config (`standing_permissions_source`); read it at setup and follow its cautions | Restating the permission or its archive cautions |
+| A still point, or handing this session off | carry-on (config `carry_on_config`) | A second handoff procedure |
+| Anything a reviewer will read (handoff, fingerprint, send) | collabo, including its "Preparing a round without it loaded" section | Any send step |
+| Ledger rules (backups, verifier, status changes) | The ledger skill and the project's `project_rules` | Ledger format |
+| Wording, dates, paths, model routing, weeds check, opportunistic findings, before/after narrative, likelihood on every issue | The user's CLAUDE.md and memory | Copies of those rules |
+
+Where an instruction file is stricter than this skill, it wins. Where the two conflict in any
+other way, ask the user (away mode: morning-file line, and leave the affected row unstarted).
+
+## Setup: the project config
+
+Read `.claude/orchestrator.json` (or `.orchestrator.json`) walking up from the working directory.
+`config.example.json` beside this file shows every field. If none exists, say so and offer to write
+one from the example; never guess paths. Read and follow the config's `project_rules`.
+
+Files beside this one, read when a step says so:
+- `references/brief.md`: the side-session brief
+- `references/ready-note.md`: the READY note every side session writes
+- `references/morning-file.md`: the away-mode decision queue
+
+## Modes
+
+One pattern, two modes. Everything not in this table is identical in both.
+
+| | **present** | **away** |
+|---|---|---|
+| Chosen when | The user is here (default) | The user says they are leaving: "while I'm away", "overnight", "while I sleep" |
+| Decisions | Asked as they arise, batched (one question set, up to four questions, recommendation first) | Never asked. Each goes into the morning file (`references/morning-file.md`) |
+| Which rows start | Rows the user names or approves now | Only rows already approved before the user left, under the standing permission |
+| A row needing a decision first | Ask, then start it | Do not start it; morning-file line |
+| A side session blocked on a question | Answer it if the answer is already decided; else ask the user | Answer only from decisions already made; else the side session records it in its READY note and stops at a still point |
+
+Say the mode in the first line of the run, and again whenever it changes. When the user returns,
+switch to present mode and point to the morning file; it stays the queue until each line is answered.
+
+## The run
+
+### 0. Confirm before starting anything
+
+Restate, in one short message: the mode, the rows you intend to run (with the model for each), and
+anything you will not do without the user. Wait for a yes before the first `start_session`. In away
+mode this happens before the user leaves; a phrase like "overnight" alone is not a yes. If the user
+named no rows, propose them from the ledger (rows marked release-blocking first) and ask.
+
+### 1. Measure the baseline
+
+Before choosing anything, measure (never cite from memory or an earlier note):
+- the main branch at the remote (`git ls-remote`), so every side session's base is current;
+- the ledger gate, by running the configured verifier and reading its JSON;
+- the review status, by the configured status command (collabo's mode first, if collabo is used);
+- live sessions: `list_sessions` with `linked: true`, and `ListAgents`;
+- the build gate readings from the config.
+
+### 2. Choose rows, one writer per file set
+
+For each candidate row:
+1. **Check that no one else owns it.** No live session's title, worktree branch or note names it; the
+   ledger row has no other owner; the review log has no live entry for it; the notes folder has no
+   READY note for it. If any holds, skip the row and say which session owns it.
+2. **List the files it will touch** (from the row, its design, or a read-only look at the code).
+3. **One writer per file set.** Two rows that touch the same files never run at once: run them one
+   after the other, or as a stack where each builds on the previous one's patch, with the landing
+   order written in both READY notes. A file that every row edits (the config's `single_writer_files`,
+   such as a string catalog) may be shared only when the merge is mechanical; both READY notes say so.
+4. **Pick the cheapest model that fits** (config `models`): a build or fix is the build model; a
+   design pass (an open choice, a one-way door, a data-model question) is the design model, and its
+   result is a design note, not code. The build for that design is a separate, later row.
+   Check the pick against the user's model-routing rule; a mismatch is a decision queued in step 7
+   like any other, never silently overridden.
+
+### 3. Start one fresh side session per row
+
+`start_session`, context fresh, its own worktree, the model from step 2, a title from the config's
+`session_title_pattern`, and the brief from `references/brief.md` filled in. Report each start in one
+line. Start no more rows than the build gate allows to build at once.
+
+### 4. While they run
+
+- Do not poll. Side sessions report when they end a turn.
+- A side session's "still waiting" or progress turn gets one line, or none.
+- **A follow-up for a side session goes to that session** (`SendMessage` to its id): it has the
+  context. Never start a new session to finish or fix another's row.
+- A question from a side session: answer it only from decisions already made; otherwise handle it
+  per the mode table.
+
+### 5. On a READY note: re-measure before recording
+
+A READY note is the side session's report, not proof. Before recording anything from it, measure
+each of these yourself, in this order:
+
+1. **Hashes:** `shasum -a 256` every file the note lists; each must equal the note's value.
+2. **Fingerprint:** recompute it with the config's `review.fingerprint_command`; it must equal the
+   note's line exactly.
+3. **Worktree:** `git -C <worktree> status --short` shows exactly the files the note claims, on the
+   base the note names, and nothing committed on the branch unless the note says so.
+4. **Stray processes:** no build, test or tool process the side session started is still running
+   (config `processes`). Rule out your own processes first. If one is the side session's, message
+   that session to end it by exact PID; if the session is gone, name the PID to the user (away
+   mode: morning-file line). Never end it yourself.
+5. **Times:** take any time you record from the file's stamp (`stat`), not from the note's text.
+6. **Claims about code:** before you state a gate, flag value or behavior, read the code that sets
+   it. Never state one from memory or from another note.
+
+Any mismatch: record nothing for that row, send the side session the mismatch, and wait for its
+corrected note.
+
+### 6. Record
+
+In this order, each write reported in one line with its path:
+1. **Ledger.** Back up the ledger first (config `ledgers.backup_pattern`). Compose the cell text,
+   then **measure the status cell's length before writing it**: the whole cell after the append,
+   against `ledgers.status_cell_budget`. Over the hard budget: shorten (move detail to the READY
+   note or design file and point to it) before writing, never after. Write, run the verifier, read
+   its JSON. A release-blocking row's status is proposed, never changed.
+2. **Review log**, through the review skill's own editing tool (config `review.edit_command`), never
+   a hand edit.
+3. **Board** (config `board`): run the build command, upload, point the page at the new data.
+
+### 7. Decisions
+
+Collect every decision from the READY notes and from your own checks. Each carries what the user's
+instruction files require (likelihood, before/after, a recommendation). Present mode: ask, batched.
+Away mode: write the morning file (`references/morning-file.md`), and keep it current as notes
+arrive; it is the one place the user reads first.
+
+A reviewer send is a decision of its own. List it with its recomputed fingerprint, in landing order.
+The send question itself is asked in the session that will send, per the review skill.
+
+### 8. Successors, archiving, end of run
+
+Start successors and archive finished side sessions only under the standing permission and its
+cautions (config `standing_permissions_source`). Before archiving any side session, confirm its
+worktree's work is saved and checked outside the worktree.
+
+End of run: every row is recorded or has a morning-file line; the board is current; no process is
+left running. Then report: rows done, rows skipped and why, every write made, every decision waiting.
+If this session itself should hand off, use carry-on.
+
+## Checks from the first run
+
+Each of these happened in the 11/19-20/2026 run; each is a step above, listed here with its evidence.
+
+| Check | Why |
+|---|---|
+| Times from file stamps, not note text | A note said it finished at 02:10; its file was stamped 02:01 |
+| Status-cell length measured before writing | A ledger cell went over its 1600-character hard budget twice |
+| Read code before stating a gate | The coordinator stated a gate from memory that the code contradicted |
+| One line or none for "still waiting" turns | Lesson the run itself recorded; the notes read for this draft do not show the turns, so the cost is unmeasured |
+| Follow-ups go to the session that has the context | It already holds the row's files, evidence and reasoning |
+| Name your own stray processes before blaming another session | A side session read its own 73 orphaned test-runtime processes as another session's run; the coordinator found it |
+
+## Revisit (after 2 to 3 runs)
+
+Promote, change or retire this skill on evidence. At the revisit, check:
+- Did any READY note fail re-measurement? Which step caught it?
+- Did any row collide with another writer despite step 2?
+- Did away mode ever need a decision it could not defer? What happened?
+- Was the model pick wrong for any row (a build that needed a design pass, or the reverse)?
+- How many morning-file lines did the user answer without needing more context?
+- Did the status-cell, time-stamp and code-before-claim checks fire again?
+
+Record the answers beside this file before changing it.
