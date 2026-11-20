@@ -1,6 +1,7 @@
 ---
 name: orchestrator
 description: Use when the user wants a batch of ledger rows worked through side sessions while this session only coordinates, saying "orchestrate", "coordinate", "one session per row", "work through these rows", "run the blockers", "while I'm away", "overnight", "while I sleep", or "keep going without me". Starts one fresh side session per row, re-measures each side session's READY note before recording it, and queues every decision the user owns; present mode asks as it goes, away mode writes one morning file. Confirms the mode and the rows before starting anything. Never builds, commits, pushes, sends to a reviewer, flips a flag or archives a session; it recommends archiving, and the user approves each session by name.
+disable-model-invocation: true
 ---
 
 # orchestrator: coordinate side sessions, build nothing
@@ -8,6 +9,10 @@ description: Use when the user wants a batch of ledger rows worked through side 
 > **PROVISIONAL.** Evidence: one run (11/19/2026 evening to 11/20/2026 morning: five side
 > sessions, away mode overnight, present mode the next morning). Revisit after 2 to 3 more runs;
 > see "Revisit" at the end for what to check.
+
+**The user invokes this; it never invokes itself** (`disable-model-invocation: true`; keep it). A
+session that hears the user describe this pattern without typing the command asks the user to type
+it, rather than coordinating by hand without these checks. A side session never loads it.
 
 This session is the coordinator. It picks rows, starts one side session per row, waits, checks
 what each one reports, records the result, and brings the user every decision that is theirs.
@@ -100,11 +105,13 @@ For each candidate row:
    after the other, or as a stack where each builds on the previous one's patch, with the landing
    order written in both READY notes. A file that every row edits (the config's `single_writer_files`,
    such as a string catalog) may be shared only when the merge is mechanical; both READY notes say so.
-4. **Pick the cheapest model that fits** (config `models`): a build or fix is the build model; a
-   design pass (an open choice, a one-way door, a data-model question) is the design model, and its
-   result is a design note, not code. The build for that design is a separate, later row.
-   Check the pick against the user's model-routing rule; a mismatch is a decision queued in step 7
-   like any other, never silently overridden.
+4. **Pick the model the user's model-routing rule recommends for this row.** Apply the rule to the
+   row's brief as the side session will, so its own check matches and it never stops to ask. Where
+   the user has no such rule, use config `models`: a build or fix is the build model; a design pass
+   (an open choice, a one-way door, a data-model question) is the design model, and its result is a
+   design note, not code. The build for that design is a separate, later row. When the rule
+   recommends a costlier model than `models` would, the rule wins (the user's decision, 11/20/2026:
+   no row waits on a model mismatch). Name the model and the reason in the brief.
 
 ### 3. Start one fresh side session per row
 
@@ -236,7 +243,9 @@ Promote, change or retire this skill on evidence. At the revisit, check:
 - Did any READY note fail re-measurement? Which step caught it?
 - Did any row collide with another writer despite step 2?
 - Did away mode ever need a decision it could not defer? What happened?
-- Was the model pick wrong for any row (a build that needed a design pass, or the reverse)?
+- Was the model pick wrong for any row (a build that needed a design pass, or the reverse)? Did
+  any side session's own rule check still disagree with the coordinator's pick, and what did
+  following the rule cost compared with `models`?
 - How many morning-file lines did the user answer without needing more context?
 - Did the status-cell, time-stamp and code-before-claim checks fire again?
 - What context figures did READY notes report per round, and did the successor trigger fire? Set

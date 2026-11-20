@@ -11,7 +11,11 @@ decision in your READY note with your recommendation, and stop at a still point 
 without it." | present: "Send the coordinator one short question with SendMessage if you are
 blocked; otherwise do not message it.">
 
-Model: <model>, chosen by the coordinator for this row because it is <a build | a design pass>.
+Model: <model>, the model your model-routing rule recommends for this row (<the rule's reason, in
+a few words>); the coordinator applied the rule before starting you, so your own check should
+match. If it still recommends a different model, do not switch or override: <away: record the
+mismatch in your READY note, stop at a still point, and end | present: send the coordinator one
+line with the mismatch and wait>.
 
 Base: <commit> (the remote's main branch, measured <MM/DD/YYYY HH:MM>). <Stacked on: <patches, each
 with its SHA-256, in landing order> | Not stacked.>
