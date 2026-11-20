@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Re-measure a side session's READY note, so the coordinator does not redo step 5 by hand.
+
+  measure_ready.py check NOTE [--config CONFIG] [--no-fingerprint]
+  measure_ready.py worktree-hash WORKTREE
+
+check reads the note and measures what it claims, printing one line per check:
+  PASS / FAIL  a claim measured now (exit 1 if any FAIL)
+  INFO         a reading the coordinator must judge (processes, slots, the note's file stamp)
+  SKIP         a check the note or config gives nothing to measure with
+
+Checks:
+  hashes       every absolute path in backticks paired on the same line with a 64-hex SHA-256 (in
+               backticks, or as a "<hash>  <path>" line) is hashed now and compared
+  worktree     the note's "Worktree fingerprint:" line against worktree-hash of the worktree path
+               on the note's "Worktree" line; catches any edit made after the note was written
+  fingerprint  the note's "Fingerprint" line against the config's review.fingerprint_command run
+               for the path on the note's "Handoff" line (read-only; skipped with --no-fingerprint)
+  processes    config `processes` still running (INFO: they may be another session's)
+  slots        build slots held in config builds.lock_dir (INFO)
+  stamp        the note file's modification time (use this, not times written in the note)
+
+Not checked here (stay manual, step 5): whose a running process is, and claims about code.
+
+worktree-hash prints "worktree-hash <sha256> files=<n> head=<commit>": a SHA-256 over HEAD and
+every changed, added, deleted or untracked (not ignored) file with its content hash. A side session
+writes it into its note as its last act; any later edit changes it.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HEX64 = r"[0-9a-f]{64}"
+BACKTICK_PATH = re.compile(r"`(/[^`]+)`")
+BACKTICK_HASH = re.compile(rf"`({HEX64})`")
+SUM_LINE = re.compile(rf"^\s*({HEX64})\s+\*?(/.+?)\s*$")
+WT_FP = re.compile(rf"Worktree fingerprint:\**\s*`?({HEX64})")
+FINGERPRINT = re.compile(r"\*\*Fingerprint[^`\n]*`([^`]+)`")
+
+results = []
+
+
+def report(kind, check, detail):
+    results.append(kind)
+    print(f"{kind:4} {check}: {detail}")
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def git(worktree, *args):
+    return subprocess.run(["git", "-C", worktree, *args], capture_output=True, check=True).stdout
+
+
+def worktree_hash(worktree):
+    head = git(worktree, "rev-parse", "HEAD").decode().strip()
+    raw = git(worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    entries = []
+    parts = raw.split(b"\0")
+    i = 0
+    while i < len(parts):
+        item = parts[i].decode("utf-8", "surrogateescape")
+        i += 1
+        if not item:
+            continue
+        code, path = item[:2], item[3:]
+        if code[0] in "RC":  # a rename or copy carries its source path next
+            i += 1
+        full = os.path.join(worktree, path)
+        content = sha256(full) if os.path.isfile(full) else "absent"
+        entries.append(f"{path}\t{code}\t{content}")
+    entries.sort()
+    digest = hashlib.sha256(("head " + head + "\n" + "\n".join(entries)).encode("utf-8", "surrogateescape"))
+    return digest.hexdigest(), len(entries), head
+
+
+def load_config(path):
+    if not path:
+        return {}
+    with open(os.path.expanduser(path), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def line_path_after(text, label):
+    """The first absolute path in backticks on the first line that starts a table row or field
+    with this label ("| Handoff", "Handoff:")."""
+    for line in text.splitlines():
+        s = line.strip().lstrip("|").strip().lstrip("*").strip()
+        if s.lower().startswith(label.lower()):
+            m = BACKTICK_PATH.search(line)
+            if m:
+                return m.group(1)
+    return None
+
+
+def check_hashes(text):
+    seen = set()
+    for line in text.splitlines():
+        pairs = []
+        m = SUM_LINE.match(line)
+        if m:
+            pairs.append((m.group(2), m.group(1)))
+        else:
+            paths, hashes = BACKTICK_PATH.findall(line), BACKTICK_HASH.findall(line)
+            if len(paths) == 1 and len(hashes) == 1:
+                pairs.append((paths[0], hashes[0]))
+        for path, want in pairs:
+            if (path, want) in seen:
+                continue
+            seen.add((path, want))
+            if not os.path.isfile(path):
+                report("FAIL", "hashes", f"{path}: missing")
+                continue
+            got = sha256(path)
+            report("PASS" if got == want else "FAIL", "hashes",
+                   f"{path}" + ("" if got == want else f": note {want[:12]}, now {got[:12]}"))
+    if not seen:
+        report("SKIP", "hashes", "no absolute path paired with a full SHA-256 on one line")
+
+
+def check_worktree(text):
+    m = WT_FP.search(text)
+    wt = line_path_after(text, "Worktree")
+    if not m or not wt:
+        report("SKIP", "worktree", "note has no 'Worktree fingerprint:' line or no Worktree path")
+        return
+    if not os.path.isdir(wt):
+        report("FAIL", "worktree", f"{wt}: missing")
+        return
+    got, n, head = worktree_hash(wt)
+    ok = got == m.group(1)
+    report("PASS" if ok else "FAIL", "worktree",
+           f"{wt} ({n} changed files, head {head[:8]})" + ("" if ok else ": changed since the note"))
+
+
+def check_fingerprint(text, cfg, skip):
+    m = FINGERPRINT.search(text)
+    cmd = (cfg.get("review") or {}).get("fingerprint_command")
+    handoff = line_path_after(text, "Handoff")
+    if skip or not m or not cmd or not handoff:
+        why = "--no-fingerprint" if skip else "no fingerprint line, no handoff path, or no fingerprint_command"
+        report("SKIP", "fingerprint", why)
+        return
+    argv = [os.path.expanduser(a.replace("{handoff}", handoff)) for a in cmd]
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=120,
+                           cwd=os.path.dirname(handoff))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        report("FAIL", "fingerprint", f"command failed: {e}")
+        return
+    ok = r.returncode == 0 and m.group(1).strip() in r.stdout
+    detail = m.group(1).strip() if ok else f"note `{m.group(1).strip()}`, now `{(r.stdout or r.stderr).strip()[:200]}`"
+    report("PASS" if ok else "FAIL", "fingerprint", detail)
+
+
+def info_processes(cfg):
+    names = cfg.get("processes") or []
+    if not names:
+        report("SKIP", "processes", "config lists no processes")
+        return
+    running = []
+    for n in names:
+        out = subprocess.run(["pgrep", "-x", n], capture_output=True, text=True).stdout.split()
+        if out:
+            running.append(f"{n} x{len(out)} (pids {' '.join(out[:5])})")
+    report("INFO", "processes", "; ".join(running) if running else "none of the configured processes running")
+
+
+def info_slots(cfg):
+    lock_dir = (cfg.get("builds") or {}).get("lock_dir")
+    if not lock_dir:
+        report("SKIP", "slots", "config has no builds.lock_dir")
+        return
+    lock_dir = os.path.expanduser(lock_dir)
+    try:
+        held = sorted(n for n in os.listdir(lock_dir) if n.startswith("slot-"))
+    except FileNotFoundError:
+        held = []
+    labels = []
+    for n in held:
+        try:
+            with open(os.path.join(lock_dir, n, "holder.json"), encoding="utf-8") as f:
+                labels.append(f"{n} held by {json.load(f).get('label')}")
+        except (OSError, ValueError):
+            labels.append(f"{n} (no holder file)")
+    report("INFO", "slots", "; ".join(labels) if labels else "no slots held")
+
+
+def check(a):
+    with open(a.note, encoding="utf-8") as f:
+        text = f.read()
+    cfg = load_config(a.config)
+    check_hashes(text)
+    check_worktree(text)
+    check_fingerprint(text, cfg, a.no_fingerprint)
+    info_processes(cfg)
+    info_slots(cfg)
+    stamp = time.strftime("%m/%d/%Y %H:%M:%S %Z", time.localtime(os.stat(a.note).st_mtime))
+    report("INFO", "stamp", f"note file modified {stamp}")
+    fails = results.count("FAIL")
+    print(f"---- {fails} failed, {results.count('PASS')} passed, {results.count('SKIP')} skipped")
+    return 1 if fails else 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("note")
+    c.add_argument("--config")
+    c.add_argument("--no-fingerprint", action="store_true")
+    w = sub.add_parser("worktree-hash")
+    w.add_argument("worktree")
+    a = p.parse_args()
+    if a.cmd == "worktree-hash":
+        got, n, head = worktree_hash(a.worktree)
+        print(f"worktree-hash {got} files={n} head={head}")
+        return 0
+    return check(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

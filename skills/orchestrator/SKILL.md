@@ -53,10 +53,14 @@ other way, ask the user (away mode: morning-file line, and leave the affected ro
 ## Setup: the project config
 
 Read `.claude/orchestrator.json` (or `.orchestrator.json`) walking up from the working directory.
-`config.example.json` beside this file shows every field. If none exists, say so and offer to write
-one from the example; never guess paths. Read and follow the config's `project_rules`.
+`references/config.md` gives every field: the step that uses it, whether it is required, and what
+happens when it is null or missing. `config.example.json` beside this file is a filled-in example.
+If no config exists, say so and offer to write one from the example; never guess paths. A missing
+required field stops the run at setup; a missing optional one turns off what config.md says, named
+in step 0. Read and follow the config's `project_rules`, and pass them to every side session.
 
 Files beside this one, read when a step says so:
+- `references/config.md`: every config field, and what null means
 - `references/brief.md`: the side-session brief
 - `references/ready-note.md`: the READY note every side session writes
 - `references/morning-file.md`: the away-mode decision queue
@@ -107,8 +111,15 @@ switch to present mode and point to the morning file; it stays the queue until e
 Run the tool check first ("Check before step 0"). Then restate, in one short message: the mode,
 the rows you intend to run (with the model for each), any missing optional tool and what is off
 without it, and anything you will not do without the user. Wait for a yes before the first `start_session`. In away
-mode this happens before the user leaves; a phrase like "overnight" alone is not a yes. If the user
-named no rows, propose them from the ledger (rows marked release-blocking first) and ask.
+mode this happens before the user leaves; a phrase like "overnight" alone is not a yes.
+
+**Where rows come from**, in this order, and only proposed until the user approves:
+1. The rows the user names.
+2. Otherwise, open rows in `ledgers.files` carrying `ledgers.release_blocking_marker`, read from
+   the ledger now (never from memory or an earlier note), then other open rows in the ledger's own
+   order. Leave out rows another session owns (step 2) and rows waiting on a user decision; list
+   those separately with the reason.
+3. No ledger configured: rows come only from the user; ask for them.
 
 ### 1. Measure the baseline
 
@@ -240,14 +251,19 @@ record nothing for that row, and put it in the decision place. Never retry a wri
 
 ### 5. On a READY note: re-measure before recording
 
-A READY note is the side session's report, not proof. Before recording anything from it, measure
-each of these yourself, in this order:
+A READY note is the side session's report, not proof. Start with
+`python3 -I scripts/measure_ready.py check <note> --config <config>` (beside this file): it
+measures items 1, 2, 3 and 5 below, lists the configured processes still running and any build
+slot held (item 4's readings), and exits 1 on any failure. Items 4 (whose process it is) and 6
+(claims about code) stay yours. A SKIP means the note gave nothing to measure: measure that item by
+hand. Before recording anything, each of these must hold:
 
 1. **Hashes:** `shasum -a 256` every file the note lists; each must equal the note's value.
 2. **Fingerprint:** recompute it with the config's `review.fingerprint_command`; it must equal the
-   note's line exactly.
+   note's line exactly. No review skill or no fingerprint command: skip, and say so in the record.
 3. **Worktree:** `git -C <worktree> status --short` shows exactly the files the note claims, on the
-   base the note names, and nothing committed on the branch unless the note says so.
+   base the note names, and nothing committed on the branch unless the note says so; and the
+   note's worktree fingerprint still matches, so nothing changed after the note was written.
 4. **Stray processes:** no build, test or tool process the side session started is still running
    (config `processes`). Rule out your own processes first. If one is the side session's, message
    that session to end it by exact PID; if the session is gone, name the PID to the user (away
@@ -270,8 +286,9 @@ In this order, each write reported in one line with its path:
    its JSON; an error your write introduced is handled in step 4a. A release-blocking row's status
    is proposed, never changed.
 2. **Review log**, through the review skill's own editing tool (config `review.edit_command`), never
-   a hand edit.
-3. **Board** (config `board`): run the build command, upload, point the page at the new data.
+   a hand edit. No edit command: skip, and say so.
+3. **Board** (config `board`): run the build command, follow the upload steps, point the page at
+   the new data. No board: skip.
 
 ### 7. Decisions
 

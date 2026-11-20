@@ -1,7 +1,7 @@
 # The READY note
 
 Every side session ends by writing one, in the notes folder, named
-`<session short name>-READY-<row>.md`. The coordinator re-measures it before recording anything, so
+`<short name>-READY-<row>.md` (the short name is defined in the brief). The coordinator re-measures it before recording anything, so
 every value must be measurable: full paths, full SHA-256 values, commands that can be re-run.
 
 Keep the section order. Write "none" rather than dropping a section.
@@ -19,10 +19,16 @@ else not done that the reader might assume was.>
 
 | What | Path | SHA-256 |
 |---|---|---|
-| Handoff / design / draft | <absolute path> | <full hash> |
-| Patch | <absolute path> | <full hash> |
-| Evidence folder | <absolute path> | per-file list at <path> |
-| Worktree (uncommitted) | <absolute path>, branch <name> | n/a |
+| Handoff / design / draft | `<absolute path>` | `<full hash>` |
+| Patch | `<absolute path>` | `<full hash>` |
+| Evidence per-file hash list | `<absolute path>` | `<full hash of the list file>` |
+| Worktree (uncommitted) | `<absolute path>`, branch <name> | see the fingerprint below |
+
+**Worktree fingerprint:** `<the hash printed by: measure_ready.py worktree-hash <worktree>>`
+
+Write every path and hash in backticks, one path and one full hash per line, so the coordinator's
+`measure_ready.py check` can read them. Compute the worktree fingerprint as your last act, after
+every edit: any later change to the worktree makes the coordinator's check fail.
 
 Base: <full commit>. Stacked on: <patches with hashes, landing order> | not stacked.
 Ids: <decision, handoff, ready ids from the review skill, if any>.

@@ -1,5 +1,5 @@
 {
-  "_about": "Per-project config for the orchestrator skill. Save as .claude/orchestrator.json (or .orchestrator.json) at the project root. Placeholders in commands: {handoff} {worktree} {date} {session}. Null means the step is skipped and the report says so.",
+  "_about": "Per-project config for the orchestrator skill. Save as .claude/orchestrator.json (or .orchestrator.json) at the project root. references/config.md gives every field, the step that uses it, whether it is required, what null means, and the placeholders ({date} {session} {number} {letter} {ledger} {slug} {handoff}). Keys starting with _ are comments.",
 
   "project": "MyApp",
   "git_root": "~/code/myapp",
@@ -10,7 +10,6 @@
 
   "session_title_pattern": "MyApp {number}{letter}",
   "notes_dir": "app",
-  "_notes_dir": "\"app\" = the shared notes folder the desktop app gives this session group; or an absolute path.",
   "morning_file": "~/notes/myapp/{session}-morning-decisions-{date}.md",
 
   "standing_permissions_source": "~/notes/myapp/standing-permissions.md",
