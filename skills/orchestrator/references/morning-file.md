@@ -40,7 +40,10 @@ Each with the decision or condition it waits on.
 
 ## Side sessions
 
-- **Archived:** each by title, with the four "finished" checks and carry-on's checks that passed.
-- **Held, not archived:** each by title, with every failing check and what would clear it.
+Nothing was archived overnight; each line below waits on your approval by name.
+
+- **Recommended to archive:** each by title, with the four "finished" checks and carry-on's checks
+  that passed, and anything it made or found you might want first (links, commands, paths).
+- **Held:** each by title, with every failing check and what would clear it.
 - **Kept on purpose:** each by title, with the row work still waiting on it (a review round, landing).
 ```

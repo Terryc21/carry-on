@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Use when the user wants a batch of ledger rows worked through side sessions while this session only coordinates, saying "orchestrate", "coordinate", "one session per row", "work through these rows", "run the blockers", "while I'm away", "overnight", "while I sleep", or "keep going without me". Starts one fresh side session per row, re-measures each side session's READY note before recording it, and queues every decision the user owns; present mode asks as it goes, away mode writes one morning file. Confirms the mode and the rows before starting anything. Never builds, commits, pushes, sends to a reviewer or flips a flag.
+description: Use when the user wants a batch of ledger rows worked through side sessions while this session only coordinates, saying "orchestrate", "coordinate", "one session per row", "work through these rows", "run the blockers", "while I'm away", "overnight", "while I sleep", or "keep going without me". Starts one fresh side session per row, re-measures each side session's READY note before recording it, and queues every decision the user owns; present mode asks as it goes, away mode writes one morning file. Confirms the mode and the rows before starting anything. Never builds, commits, pushes, sends to a reviewer, flips a flag or archives a session; it recommends archiving, and the user approves each session by name.
 ---
 
 # orchestrator: coordinate side sessions, build nothing
@@ -20,13 +20,14 @@ copies it verbatim):
 - send anything to a reviewer, or answer a send question for the user;
 - flip a feature flag, or change the status of a release-blocking ledger row;
 - make a product or wording decision (propose one, with a recommendation);
-- end a process this session did not start.
+- end a process this session did not start;
+- archive any session (recommend it in step 8; the user approves each one by name).
 
 Each of these goes to the user as a question (present mode) or a morning-file line (away mode).
 
 **Permitted writes, and only these:** ledger rows (step 6.1, after a backup), the review log
 through its own tool (6.2), the board refresh (6.3), the morning file, notes in the notes folder,
-and starting or archiving sessions under the standing permission (step 8).
+and starting successor sessions under the standing permission (step 8).
 
 ## Other skills and rules this one calls
 
@@ -34,7 +35,8 @@ This skill adds coordination only. It does not restate, and must not contradict:
 
 | Need | Use | Not here |
 |---|---|---|
-| Starting successors, archiving finished sessions | The standing permission named in the config (`standing_permissions_source`); read it at setup and follow its cautions | Restating the permission or its archive cautions |
+| Starting successors | The standing permission named in the config (`standing_permissions_source`); read it at setup and follow its cautions | Restating the permission |
+| Archive checks on a finished session | carry-on's section "When a handed-off session is archived" (checks and verdict only; the user approves) | A second set of archive checks |
 | A still point, or handing this session off | carry-on (config `carry_on_config`) | A second handoff procedure |
 | Anything a reviewer will read (handoff, fingerprint, send) | collabo, including its "Preparing a round without it loaded" section | Any send step |
 | Ledger rules (backups, verifier, status changes) | The ledger skill and the project's `project_rules` | Ledger format |
@@ -164,9 +166,11 @@ The send question itself is asked in the session that will send, per the review 
 
 ### 8. Successors, archiving, end of run
 
-**Scope.** Successors and archiving apply only to side sessions this session started, under the
-standing permission and its cautions (config `standing_permissions_source`). Every other session
-stays under carry-on's rule: only the user's words naming it archive it.
+**Scope.** This step covers only side sessions this session started. Successors start under the
+standing permission (config `standing_permissions_source`). Archiving is never this session's to
+do, for any session: it recommends, and only the user's words or click naming a session archive it.
+A session can hold something the user wants later (a link, a terminal command, a passage), and a
+transcript is not kept forever.
 
 **Successors.** Start one only at a still point (carry-on's step 0), from a brief that carries the
 row's READY note and open items.
@@ -183,9 +187,14 @@ row's READY note and open items.
 **Then run carry-on's archive checks on it** (carry-on's section "When a handed-off session is
 archived": uncommitted work, still in use, open questions, linked sessions). For "still in use",
 measure from its READY note's file stamp instead of a handoff block's time.
-- **Safe:** archive it, and report it in one line (away mode: the morning file's "Archived" list).
-- **Hold:** do not archive. List it with each failing check and what would clear it (present mode:
-  in the next batched question; away mode: the morning file's "Held, not archived" list).
+- **Safe:** recommend archiving it, by title, with the checks that passed and what it made or
+  found that the user might want first (links, commands, paths). Present mode: one button per
+  session in the next batched question, plus "keep for now"; a general "yes" approves nothing.
+  Away mode: the morning file's "Recommended to archive" list; nothing is archived overnight.
+- **Hold:** no recommendation. List it with each failing check and what would clear it (present
+  mode: in the same question, with no button; away mode: the morning file's "Held" list).
+
+Archive only after the user approves that session by name, and report it in one line.
 
 End of run: every row is recorded or has a morning-file line; the board is current; no process is
 left running. Then report: rows done, rows skipped and why, every write made, every decision waiting.
