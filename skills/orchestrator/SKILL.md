@@ -61,6 +61,30 @@ Files beside this one, read when a step says so:
 - `references/ready-note.md`: the READY note every side session writes
 - `references/morning-file.md`: the away-mode decision queue
 
+## Where it runs, and the tools it needs
+
+Coordinating sessions needs the Claude desktop app's session tools; a terminal or IDE session
+cannot start side sessions. Some tools may be listed as deferred: load them first (`ToolSearch`,
+`select:<name>`). A tool that is neither loaded nor deferred is missing.
+
+| Tool | Used for | If missing |
+|---|---|---|
+| `start_session` | Starting side sessions and successors (steps 3, 4a, 8) | **Stop.** Nothing can run |
+| `list_sessions` (with `linked: true`) | Ownership check, stall detection, finished checks (steps 2, 4a, 8) | **Stop.** Stalls and owners cannot be seen |
+| `SendMessage` | Follow-ups, nudges, mismatches (steps 4, 4a, 5) | **Stop.** Follow-ups would need new sessions |
+| A shell (`Bash`), with background commands | Every re-measurement, the scripts, the step 4a timer | **Stop.** Nothing can be checked |
+| `AskUserQuestion` | Present mode's batched questions | Ask in plain text instead; away mode does not need it |
+| `get_usage` | Context figures for the successor trigger, the plan-usage run limit | Successor trigger and plan limit off; say so in step 0 and in each READY note |
+| `ListAgents` | Extra ownership check (step 1) | Rely on `list_sessions` |
+| `Artifact` (or the project's board tool) | Board refresh (step 6.3) | Skip the refresh; morning-file line saying the board is stale |
+
+### Check before step 0
+
+Check every row of the table. Any **Stop** tool missing: say in one line which tool and what it is
+for, start nothing, and end. Any other tool missing: name it and what is off in step 0's
+restatement, so the user's yes covers running without it. Re-check a tool when a call to it fails:
+a tool that fails twice in a row is treated as missing from then on (away mode: morning-file line).
+
 ## Modes
 
 One pattern, two modes. Everything not in this table is identical in both.
@@ -80,8 +104,9 @@ switch to present mode and point to the morning file; it stays the queue until e
 
 ### 0. Confirm before starting anything
 
-Restate, in one short message: the mode, the rows you intend to run (with the model for each), and
-anything you will not do without the user. Wait for a yes before the first `start_session`. In away
+Run the tool check first ("Check before step 0"). Then restate, in one short message: the mode,
+the rows you intend to run (with the model for each), any missing optional tool and what is off
+without it, and anything you will not do without the user. Wait for a yes before the first `start_session`. In away
 mode this happens before the user leaves; a phrase like "overnight" alone is not a yes. If the user
 named no rows, propose them from the ledger (rows marked release-blocking first) and ask.
 
@@ -204,7 +229,8 @@ notes folder:
 morning file when any of these is reached:
 - `max_sessions_per_run` side sessions started, successors included (default 8);
 - `max_run_hours` since step 0 (default 10);
-- the account's plan usage at `stop_starting_at_plan_pct` (default 90), read with `get_usage`.
+- the account's plan usage at `stop_starting_at_plan_pct` (default 90), read with `get_usage`
+  (off when that tool is missing; step 0 said so).
 A stalled row never extends a limit.
 
 **Bounded retries elsewhere.** A READY note that fails step 5 gets at most `max_corrected_notes`
@@ -328,6 +354,8 @@ Promote, change or retire this skill on evidence. At the revisit, check:
 - Did any READY note fail re-measurement? Which step caught it?
 - Did any row collide with another writer despite step 2?
 - Did away mode ever need a decision it could not defer? What happened?
+- Was any tool in "Where it runs" missing or failing, and did the run stop or degrade as the table
+  says?
 - How long did side sessions wait for build slots and for the gate (which limit held them), and
   did any build collide or hit memory pressure anyway? Did the load watch stop new rows? Was any
   build stopped under critical pressure (exit 76), and did its rerun pass? Set
