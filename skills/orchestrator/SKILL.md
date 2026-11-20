@@ -164,9 +164,28 @@ The send question itself is asked in the session that will send, per the review 
 
 ### 8. Successors, archiving, end of run
 
-Start successors and archive finished side sessions only under the standing permission and its
-cautions (config `standing_permissions_source`). Before archiving any side session, confirm its
-worktree's work is saved and checked outside the worktree.
+**Scope.** Successors and archiving apply only to side sessions this session started, under the
+standing permission and its cautions (config `standing_permissions_source`). Every other session
+stays under carry-on's rule: only the user's words naming it archive it.
+
+**Successors.** Start one only at a still point (carry-on's step 0), from a brief that carries the
+row's READY note and open items.
+
+**When a side session is finished.** All four hold, each measured now, not remembered:
+1. Its READY note passed step 5 and was recorded in step 6.
+2. Its row needs nothing more from it: no reviewer round, landing, follow-up or open question that
+   would go to it. Step 4 sends follow-ups to the session that has the context, so a row still under
+   review keeps its session.
+3. Everything in its worktree is carried: committed, landed, or saved outside the worktree with a
+   SHA-256 that reconstructs the files (the READY note's patch counts once step 5 checked it).
+4. It is not working, and no process it started is running (`list_sessions`, config `processes`).
+
+**Then run carry-on's archive checks on it** (carry-on's section "When a handed-off session is
+archived": uncommitted work, still in use, open questions, linked sessions). For "still in use",
+measure from its READY note's file stamp instead of a handoff block's time.
+- **Safe:** archive it, and report it in one line (away mode: the morning file's "Archived" list).
+- **Hold:** do not archive. List it with each failing check and what would clear it (present mode:
+  in the next batched question; away mode: the morning file's "Held, not archived" list).
 
 End of run: every row is recorded or has a morning-file line; the board is current; no process is
 left running. Then report: rows done, rows skipped and why, every write made, every decision waiting.
