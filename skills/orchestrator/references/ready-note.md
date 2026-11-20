@@ -31,6 +31,7 @@ Ids: <decision, handoff, ready ids from the review skill, if any>.
 
 One line per check: the command or tool, its result, and the log path. Include the build gate
 readings before each run, the wait for a build slot before each run (from `build_slot:` lines),
+any build stopped under memory pressure (exit 76) and its rerun,
 and what was left on disk (simulators, build folders) and why.
 
 **Context:** <N>% used (`get_usage` on this session, measured just before writing this note);

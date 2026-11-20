@@ -127,8 +127,19 @@ line. Start nothing past the run limits in step 4a.
   `scripts/build_slot.py` beside this file, with `max_concurrent_builds` slots (default 1) in
   `lock_dir` (default `~/.claude/orchestrator-locks`, shared by every project on the machine, since
   builds compete for the same CPU and memory). Sessions edit and read in parallel; only builds take
-  turns. A slot whose holder process has died is cleared automatically. The build gate checks still
-  run inside the slot, and catch builds started outside orc (the user's own, another session's).
+  turns. A slot whose holder process has died is cleared automatically.
+- **An enforced gate.** With `builds.gate_command` set, the slot script runs it after taking a slot
+  and frees the slot and waits until it passes, so no build starts on a machine under memory
+  pressure, with a busy CPU, a nearly full disk, or a build already running outside the slots (the
+  user's own, another session's). `scripts/machine_gate.py check` is a ready gate; the config
+  passes the limits. Without a gate command the brief's prose checks are all there is: say so in
+  step 0.
+- **A build that stops itself under critical memory pressure** (opt-in: `builds.abort_at_pressure_level`,
+  e.g. 4; 0 or missing turns it off). The slot script watches pressure while its own build runs;
+  if it stays at or above that level for `abort_after_seconds` (default 60), it stops that build
+  (polite signal, then a forced one after `abort_grace_seconds`, default 30), frees the slot and
+  exits 76. It signals only the build it started. This is the one way a build ends early, and
+  this session still never ends a process itself.
 
 A failed `start_session`: try once more; if it fails again, the row goes to the mode's decision
 place (present: ask; away: morning-file line) with the error, and the run goes on.
@@ -157,6 +168,17 @@ morning file's "Stalled or failed" section in away mode.
 the harness re-invokes you from when it exits (for example, a background shell command that waits
 `check_interval_minutes`, default 30, and exits). Each time it fires, run the checks below, then
 start the next timer. Stop the timer when no side session is running.
+
+**Load watch, at each firing.** Run `scripts/machine_gate.py report` with `--disk` for each path in
+`builds.watch_disks`, and act on what it measures:
+- Memory pressure at `stop_at_pressure_level` (default 4, critical), or a watched disk past the
+  limit its gate uses: start no new rows until the next firing finds it clear, and record it with
+  the reading.
+- More booted simulators than `max_booted_simulators` (default 2): ask the side session that owns
+  each extra one (the brief names simulators after sessions) to shut it down, starting with any
+  whose READY note is written. A simulator no running side session owns goes to the mode's
+  decision place.
+- Never stop a build, a simulator or a session yourself.
 
 **What counts as stalled**, measured with `list_sessions` (state and `lastActivityAt`) and the
 notes folder:
@@ -306,8 +328,10 @@ Promote, change or retire this skill on evidence. At the revisit, check:
 - Did any READY note fail re-measurement? Which step caught it?
 - Did any row collide with another writer despite step 2?
 - Did away mode ever need a decision it could not defer? What happened?
-- How long did side sessions wait for build slots, and did any build collide anyway? Set
-  `max_parallel_builders` and `max_concurrent_builds` from that.
+- How long did side sessions wait for build slots and for the gate (which limit held them), and
+  did any build collide or hit memory pressure anyway? Did the load watch stop new rows? Was any
+  build stopped under critical pressure (exit 76), and did its rerun pass? Set
+  `max_parallel_builders`, `max_concurrent_builds`, the gate limits and the abort timing from that.
 - Did any side session stall (hung, ended without a note, gone)? Did step 4a's timer catch it, how
   long after it stopped, and did a successor finish the row? Set the `limits` defaults from that.
 - Was the model pick wrong for any row (a build that needed a design pass, or the reverse)? Did

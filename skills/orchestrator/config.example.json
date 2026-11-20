@@ -27,7 +27,12 @@
     "max_parallel_builders": 3,
     "max_concurrent_builds": 1,
     "lock_dir": "~/.claude/orchestrator-locks",
-    "lock_wait_minutes": 60
+    "lock_wait_minutes": 60,
+    "gate_command": null,
+    "watch_disks": [],
+    "abort_at_pressure_level": 0,
+    "abort_after_seconds": 60,
+    "abort_grace_seconds": 30
   },
 
   "limits": {
@@ -37,7 +42,9 @@
     "max_corrected_notes": 2,
     "max_sessions_per_run": 8,
     "max_run_hours": 10,
-    "stop_starting_at_plan_pct": 90
+    "stop_starting_at_plan_pct": 90,
+    "stop_at_pressure_level": 4,
+    "max_booted_simulators": 2
   },
 
   "ledgers": {

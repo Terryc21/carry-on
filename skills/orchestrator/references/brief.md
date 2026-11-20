@@ -28,10 +28,18 @@ Read first: <the row's ledger entry, its design file with SHA-256 to check, prio
 Worktree setup: <config worktree_setup steps, e.g. link an untracked secrets file>.
 
 Builds take turns. Run every build or test command through the build slot, never directly:
-  python3 -I "<skill dir>/scripts/build_slot.py" run --lock-dir "<builds.lock_dir>" --slots <builds.max_concurrent_builds> --wait-minutes <builds.lock_wait_minutes> --label "<session short name>" -- <your command>
-Put the build gate checks inside the command it runs (a chain script is fine): <config build_gate
-checks>. Record each reading and how long you waited for a slot. Exit 75 means no slot came free
-in time and nothing ran: record it and stop at a still point rather than building outside a slot.
+  python3 -I "<skill dir>/scripts/build_slot.py" run --lock-dir "<builds.lock_dir>" --slots <builds.max_concurrent_builds> --wait-minutes <builds.lock_wait_minutes> --gate '<builds.gate_command>' <if builds.abort_at_pressure_level: --abort-at-pressure-level <it> --abort-after-seconds <builds.abort_after_seconds> --abort-grace-seconds <builds.abort_grace_seconds>> --label "<session short name>" -- <your command>
+The slot runs the machine gate itself and will not start your build until it passes; record each
+"gate not passed" line and how long you waited. <If no gate_command: put these checks inside the
+command it runs instead: <config build_gate checks>.> Exit 75 means no slot came free or the gate
+never passed in time, and nothing ran: record it and stop at a still point rather than building
+outside a slot. Exit 76 means the machine hit critical memory pressure and the slot stopped your
+build: record it and run the same command through the slot again (its gate waits for normal
+pressure). If the same build is stopped twice, do not try a third time: record both stops and
+stop at a still point. A build stopped this way proves nothing about your code.
+
+Simulators: use one, named after your session short name, and shut it down when you write your
+READY note. The coordinator may ask you to shut it down sooner when too many are booted.
 
 Never: <copy the Never list from SKILL.md verbatim>. Also never edit any ledger or review log: the
 coordinator records; the user decides.
