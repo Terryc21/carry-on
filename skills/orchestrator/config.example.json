@@ -23,6 +23,16 @@
 
   "successor_at_context_pct": 60,
 
+  "limits": {
+    "check_interval_minutes": 30,
+    "stall_minutes": 60,
+    "max_attempts_per_row": 2,
+    "max_corrected_notes": 2,
+    "max_sessions_per_run": 8,
+    "max_run_hours": 10,
+    "stop_starting_at_plan_pct": 90
+  },
+
   "ledgers": {
     "dir": "~/code/myapp/docs/ledgers",
     "files": ["UNFORGET.md"],

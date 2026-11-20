@@ -117,17 +117,68 @@ For each candidate row:
 
 `start_session`, context fresh, its own worktree, the model from step 2, a title from the config's
 `session_title_pattern`, and the brief from `references/brief.md` filled in. Report each start in one
-line. Start no more rows than the build gate allows to build at once.
+line. Start no more rows than the build gate allows to build at once, and nothing past the run
+limits in step 4a.
+
+A failed `start_session`: try once more; if it fails again, the row goes to the mode's decision
+place (present: ask; away: morning-file line) with the error, and the run goes on.
 
 ### 4. While they run
 
-- Do not poll. Side sessions report when they end a turn.
+- Do not poll. Side sessions report when they end a turn. The one exception is the timer in step
+  4a, which catches the session that never will.
 - A side session's "still waiting" or progress turn gets one line, or none.
 - **A follow-up for a side session goes to that session** (`SendMessage` to its id): it has the
-  context, unless the successor trigger in step 8 fires; then it goes to a successor. Never start
-  a new session to finish or fix another's row for any other reason.
+  context, unless the successor trigger in step 8 fires or step 4a calls for a successor; then it
+  goes to a successor. Never start a new session to finish or fix another's row for any other
+  reason.
 - A question from a side session: answer it only from decisions already made; otherwise handle it
   per the mode table.
+
+### 4a. When something goes wrong
+
+A side session that crashes, hangs or hits a usage limit never ends a turn, so it never wakes you.
+Both modes run this step; in away mode nothing in it waits on the user. Limits come from config
+`limits`; the defaults below apply when it has none (each is a guess until a run measures it).
+"The mode's decision place" below means a question to the user in present mode, and a line in the
+morning file's "Stalled or failed" section in away mode.
+
+**The timer.** While any side session is running, keep one wake-up pending: a background command
+the harness re-invokes you from when it exits (for example, a background shell command that waits
+`check_interval_minutes`, default 30, and exits). Each time it fires, run the checks below, then
+start the next timer. Stop the timer when no side session is running.
+
+**What counts as stalled**, measured with `list_sessions` (state and `lastActivityAt`) and the
+notes folder:
+- **Hung:** working, with no activity for `stall_minutes` (default 60).
+- **Ended without a note:** idle, no READY note, and its last turn was not a question to you.
+- **Gone:** stopped, errored, or missing from `list_sessions`.
+
+**What to do, in order, at most once per check:**
+1. First time a session is stalled: send it one line (`SendMessage`) asking for its state, and
+   note the time. A session that answers is no longer stalled.
+2. Still stalled at the next check:
+   - **Hung** (still working): never start a second writer beside it, and never stop it. The row
+     goes to the mode's decision place with the evidence (state, last activity, worktree status).
+   - **Ended without a note, or gone:** start one successor at a still point, under the standing
+     permission, if the row has attempts left (`max_attempts_per_row`, default 2, counting the
+     first). The successor works in its own worktree and reads the stalled session's worktree and
+     notes read-only, taking what is there before redoing anything. No attempts left: the row goes
+     to the mode's decision place.
+3. Every stall, nudge and successor gets one morning-file line in away mode (present: one line in
+   chat), with the evidence.
+
+**Run limits.** Stop starting new rows, finish recording what has arrived, and say so in the
+morning file when any of these is reached:
+- `max_sessions_per_run` side sessions started, successors included (default 8);
+- `max_run_hours` since step 0 (default 10);
+- the account's plan usage at `stop_starting_at_plan_pct` (default 90), read with `get_usage`.
+A stalled row never extends a limit.
+
+**Bounded retries elsewhere.** A READY note that fails step 5 gets at most `max_corrected_notes`
+corrections (default 2); after that the row goes to the mode's decision place with every mismatch.
+A verifier that reports an error your write introduced (step 6): restore the backup you made,
+record nothing for that row, and put it in the decision place. Never retry a write a second time.
 
 ### 5. On a READY note: re-measure before recording
 
@@ -148,7 +199,7 @@ each of these yourself, in this order:
    it. Never state one from memory or from another note.
 
 Any mismatch: record nothing for that row, send the side session the mismatch, and wait for its
-corrected note.
+corrected note, at most `max_corrected_notes` times (step 4a).
 
 ### 6. Record
 
@@ -157,7 +208,8 @@ In this order, each write reported in one line with its path:
    then **measure the status cell's length before writing it**: the whole cell after the append,
    against `ledgers.status_cell_budget`. Over the hard budget: shorten (move detail to the READY
    note or design file and point to it) before writing, never after. Write, run the verifier, read
-   its JSON. A release-blocking row's status is proposed, never changed.
+   its JSON; an error your write introduced is handled in step 4a. A release-blocking row's status
+   is proposed, never changed.
 2. **Review log**, through the review skill's own editing tool (config `review.edit_command`), never
    a hand edit.
 3. **Board** (config `board`): run the build command, upload, point the page at the new data.
@@ -243,6 +295,8 @@ Promote, change or retire this skill on evidence. At the revisit, check:
 - Did any READY note fail re-measurement? Which step caught it?
 - Did any row collide with another writer despite step 2?
 - Did away mode ever need a decision it could not defer? What happened?
+- Did any side session stall (hung, ended without a note, gone)? Did step 4a's timer catch it, how
+  long after it stopped, and did a successor finish the row? Set the `limits` defaults from that.
 - Was the model pick wrong for any row (a build that needed a design pass, or the reverse)? Did
   any side session's own rule check still disagree with the coordinator's pick, and what did
   following the rule cost compared with `models`?

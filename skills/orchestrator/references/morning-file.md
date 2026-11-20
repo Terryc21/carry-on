@@ -36,7 +36,15 @@ One bullet per item.
 
 ## Rows not started, and why
 
-Each with the decision or condition it waits on.
+Each with the decision or condition it waits on, including any run limit reached (which limit, and
+when).
+
+## Stalled or failed
+
+One line per event, from step 4a: the row, the session, what happened (hung, ended without a note,
+gone, failed start, too many corrected notes, verifier error), the evidence (state, last activity,
+worktree status), what was done (nudge, successor, backup restored, nothing), and what is left for
+you. A hung session is listed here and never stopped by the coordinator.
 
 ## Side sessions
 
