@@ -60,7 +60,9 @@ open decision with your recommendation; build with the recommended choice and ma
 
 <Only if config review.skill is set and a reviewer will read this row's result: "Prepare the round
 with <review.skill>'s own preparation steps (for collabo: its section 'Preparing a round without it
-loaded'): its checks, registration and fingerprint. Do not ask the send question and do not send.">
+loaded'): its checks, registration and fingerprint. Registration is the review skill's own record
+and is yours to write; the review log the coordinator keeps (config review.status_file) is not.
+Do not ask the send question and do not send.">
 <Otherwise leave this paragraph out, and the READY note's fingerprint line reads "none".>
 
 <Build or fix row:> Negative controls: write predictions to a file before running any control;

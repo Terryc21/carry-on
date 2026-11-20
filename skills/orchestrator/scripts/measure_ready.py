@@ -12,12 +12,14 @@ check reads the note and measures what it claims, printing one line per check:
 Checks:
   hashes       every absolute path in backticks paired on the same line with a 64-hex SHA-256 (in
                backticks, or as a "<hash>  <path>" line) is hashed now and compared
+  hash list    a hashed file that is itself a per-file list ("<sha256>  <path>" lines) has every
+               entry measured too; relative entries resolve against the note's worktree
   worktree     the note's "Worktree fingerprint:" line against worktree-hash of the worktree path
                on the note's "Worktree" line; catches any edit made after the note was written
   fingerprint  the note's "Fingerprint" line against the config's review.fingerprint_command run
                for the path on the note's "Handoff" line (read-only; skipped with --no-fingerprint)
   processes    config `processes` still running (INFO: they may be another session's)
-  slots        build slots held in config builds.lock_dir (INFO)
+  slots        build slots held (INFO), read through build_slot.py status --config
   stamp        the note file's modification time (use this, not times written in the note)
 
 Not checked here (stay manual, step 5): whose a running process is, and claims about code.
@@ -39,6 +41,7 @@ HEX64 = r"[0-9a-f]{64}"
 BACKTICK_PATH = re.compile(r"`(/[^`]+)`")
 BACKTICK_HASH = re.compile(rf"`({HEX64})`")
 SUM_LINE = re.compile(rf"^\s*({HEX64})\s+\*?(/.+?)\s*$")
+LIST_LINE = re.compile(rf"^\s*({HEX64})\s+\*?(\S.*?)\s*$")
 WT_FP = re.compile(rf"Worktree fingerprint:\**\s*`?({HEX64})")
 FINGERPRINT = re.compile(r"\*\*Fingerprint[^`\n]*`([^`]+)`")
 
@@ -131,8 +134,41 @@ def check_hashes(text):
             got = sha256(path)
             report("PASS" if got == want else "FAIL", "hashes",
                    f"{path}" + ("" if got == want else f": note {want[:12]}, now {got[:12]}"))
+            if got == want:
+                check_hash_list(path, line_path_after(text, "Worktree"))
     if not seen and not unpaired:
         report("SKIP", "hashes", "no absolute path paired with a full SHA-256 on one line")
+
+
+def check_hash_list(path, worktree):
+    """If a hashed file is itself a per-file hash list ("<sha256>  <path>" on every line), measure
+    each entry too. Relative entries resolve against the note's worktree, else the list's folder."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [line for line in f.read().splitlines() if line.strip()]
+    except (OSError, UnicodeDecodeError):
+        return
+    entries = [LIST_LINE.match(line) for line in lines]
+    if not lines or not all(entries):
+        return
+    bases = [b for b in (worktree, os.path.dirname(path)) if b]
+    ok, changed, missing = 0, [], []
+    for m in entries:
+        want, name = m.group(1), m.group(2)
+        candidates = [name] if os.path.isabs(name) else [os.path.join(b, name) for b in bases]
+        found = next((c for c in candidates if os.path.isfile(c)), None)
+        if found is None:
+            missing.append(name)
+        elif sha256(found) == want:
+            ok += 1
+        else:
+            changed.append(name)
+    detail = f"{path}: {ok} of {len(entries)} files match"
+    if changed:
+        detail += f"; changed: {', '.join(changed[:5])}"
+    if missing:
+        detail += f"; missing: {', '.join(missing[:5])}"
+    report("FAIL" if changed or missing else "PASS", "hash list", detail)
 
 
 def check_worktree(text):
@@ -191,24 +227,19 @@ def info_processes(cfg):
     report("INFO", "processes", "; ".join(running) if running else "none of the configured processes running")
 
 
-def info_slots(cfg):
-    lock_dir = (cfg.get("builds") or {}).get("lock_dir")
-    if not lock_dir:
-        report("SKIP", "slots", "config has no builds.lock_dir")
+def info_slots(config_path):
+    """Ask build_slot.py itself, so the reading always follows the slot format it writes."""
+    if not config_path:
+        report("SKIP", "slots", "no --config, so no lock folder to read")
         return
-    lock_dir = os.path.expanduser(lock_dir)
-    try:
-        held = sorted(n for n in os.listdir(lock_dir) if n.startswith("slot-"))
-    except FileNotFoundError:
-        held = []
-    labels = []
-    for n in held:
-        try:
-            with open(os.path.join(lock_dir, n, "holder.json"), encoding="utf-8") as f:
-                labels.append(f"{n} held by {json.load(f).get('label')}")
-        except (OSError, ValueError):
-            labels.append(f"{n} (no holder file)")
-    report("INFO", "slots", "; ".join(labels) if labels else "no slots held")
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_slot.py")
+    r = subprocess.run([sys.executable, "-I", script, "status", "--config", config_path],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        report("SKIP", "slots", f"build_slot status failed: {(r.stderr or r.stdout).strip()[:160]}")
+        return
+    held = [line.strip() for line in r.stdout.splitlines() if ": held" in line]
+    report("INFO", "slots", "; ".join(held) if held else "no slots held")
 
 
 def check(a):
@@ -219,7 +250,7 @@ def check(a):
     check_worktree(text)
     check_fingerprint(text, cfg, a.no_fingerprint)
     info_processes(cfg)
-    info_slots(cfg)
+    info_slots(a.config)
     stamp = time.strftime("%m/%d/%Y %H:%M:%S %Z", time.localtime(os.stat(a.note).st_mtime))
     report("INFO", "stamp", f"note file modified {stamp}")
     fails, passes = results.count("FAIL"), results.count("PASS")

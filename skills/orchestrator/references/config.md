@@ -1,7 +1,7 @@
 # The project config
 
 One JSON file per project, `.claude/orchestrator.json` (or `.orchestrator.json`), found by walking
-up from the working directory. `config.example.json` beside SKILL.md is a filled-in example. Keys
+up from the working directory, never above the home folder. `config.example.json` beside SKILL.md is a filled-in example. Keys
 starting with `_` are comments and are ignored.
 
 **Null or missing.** A field marked *optional* below may be null or left out; the step that uses it
@@ -36,7 +36,7 @@ string run by a shell, quoting and all). A default applies when the field is mis
 | `session_title_pattern` | string | required | none | step 3 | Side-session titles, e.g. `MyApp {number}{letter}`. The next title: read every live and archived title with `list_sessions`, take the highest number and letter, and count up one letter (after z, number plus one and back to a). A side session's short name is its title's filled-in part | Stop |
 | `notes_dir` | string | required | none | steps 2, 3, 4a, 5 | Where READY notes go: an absolute path, or `"app"` for the shared notes folder the desktop app gives this group of sessions (its path appears in this session's instructions; read it from there, and if it is not given, use an absolute path instead) | Stop |
 | `morning_file` | string (path) | required in away mode | none | step 7 | The away-mode decision file | Away mode refuses to start |
-| `standing_permissions_source` | string (path) | optional | none | step 8 | The user's written permission to start successors | No successors: each becomes a question |
+| `standing_permissions_source` | string (path) | required in away mode | none | steps 0, 8 | The user's written permission to start the approved rows and successors while away | Away mode refuses to start; in present mode each start or successor is a question |
 | `carry_on_config` | string (path) | optional | none | steps 8, end | carry-on's config, for still points and this session's own handoff | Hand off by hand, said in the report |
 | `models.build`, `models.design` | string | optional | none | step 2 | Models used only when the user has no model-routing rule | Ask (away mode: do not start the row) |
 | `successor_at_context_pct` | number | optional | 60 | step 8 | Context level that sends the next round to a successor | Default |
@@ -76,3 +76,16 @@ string run by a shell, quoting and all). A default applies when the field is mis
 | `single_writer_files` | list of strings (paths) | optional | [] | step 2 | Files every row edits, shared only by mechanical merge | None |
 | `worktree_setup` | list of strings (plain words) | optional | [] | brief | Steps a fresh worktree needs before it can build | None |
 | `project_rules` | list of strings | optional | [] | setup, brief | Rules the coordinator and every side session follow | None |
+
+## A filled-in gate
+
+`builds.gate_command` is one shell string, so paths with spaces need their own quotes inside it.
+Use the skill's absolute installed path. A macOS example (memory pressure normal, CPU at least
+15% idle, no other xcodebuild, at least 15 GB free on the system disk, under 90% used on a build
+disk):
+
+```json
+"gate_command": "python3 -I \"/path/to/skills/orchestrator/scripts/machine_gate.py\" check --max-pressure-level 1 --min-cpu-idle 15 --no-process xcodebuild --disk \"/:15G\" --disk \"/Volumes/Build Disk:90\""
+```
+
+Side sessions never type this string: they pass `--config` to `build_slot.py`, which reads it.

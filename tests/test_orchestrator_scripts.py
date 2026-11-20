@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for skills/orchestrator/scripts/build_slot.py and measure_ready.py.
+"""Tests for the orchestrator skill's scripts (build_slot, measure_ready, machine_gate) and its hook.
 
 Run from the repository root:
   python3 -m unittest discover -s tests -v
@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "orchestrator" / "scripts"
 SLOT = SCRIPTS / "build_slot.py"
 MEASURE = SCRIPTS / "measure_ready.py"
+GATE = SCRIPTS / "machine_gate.py"
+SKILL_DIR = SCRIPTS.parent
+HOOK = SKILL_DIR / "hooks" / "suggest_orchestrator.py"
 PY = sys.executable
 
 FAST = dict(os.environ, BUILD_SLOT_POLL_SECONDS="0.2", BUILD_SLOT_GATE_RETRY_SECONDS="0.3",
@@ -322,6 +325,112 @@ class MeasureTests(unittest.TestCase):
         r = self.check(note)
         self.assertIn("FAIL worktree", r.stdout)
         self.assertNotIn("Traceback", r.stderr)
+
+    def test_hash_list_entries_are_measured(self):
+        listing = self.dir / "file-sha256.txt"
+        listing.write_text(f"{self.sha(self.wt / 'a.txt')}  a.txt\n")
+        note = self.note(f"| Evidence per-file hash list | `{listing}` | `{self.sha(listing)}` |\n"
+                         f"| Worktree | `{self.wt}` | see below |\n")
+        r = self.check(note)
+        self.assertIn("PASS hash list", r.stdout)
+        (self.wt / "a.txt").write_text("edited after the list\n")
+        r = self.check(note)
+        self.assertIn("FAIL hash list", r.stdout)
+        self.assertIn("changed: a.txt", r.stdout)
+
+    def test_slot_reading_shows_held_then_free(self):
+        locks = self.dir / "locks"
+        cfg = self.dir / "cfg.json"
+        cfg.write_text(json.dumps({"builds": {"lock_dir": str(locks)}}))
+        holder = subprocess.Popen([PY, "-I", str(SLOT), "run", "--config", str(cfg), "--label", "holder-x",
+                                   "--", *py_cmd("import time;time.sleep(3)")],
+                                  env=FAST, stderr=subprocess.DEVNULL)
+        end = time.time() + 30
+        while time.time() < end:
+            try:
+                if "pgid" in (locks / "slot-1.lock").read_text():
+                    break
+            except FileNotFoundError:
+                pass
+            time.sleep(0.05)
+        r = self.check(self.standard_note(), "--config", str(cfg))
+        self.assertIn("holder-x", [l for l in r.stdout.splitlines() if "slots" in l][0])
+        holder.wait(timeout=30)
+        r = self.check(self.standard_note(), "--config", str(cfg))
+        self.assertIn("INFO slots: no slots held", r.stdout)
+
+
+class GateTests(unittest.TestCase):
+    def gate(self, *args):
+        return subprocess.run([PY, "-I", str(GATE), *args], capture_output=True, text=True, timeout=60)
+
+    def test_lenient_limits_pass(self):
+        self.assertEqual(self.gate("check", "--disk", "/:100", "--disk", "/:0G").returncode, 0)
+
+    def test_each_disk_form_fails_when_crossed(self):
+        r = self.gate("check", "--disk", "/:0.001")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("stop at", r.stdout)
+        r = self.gate("check", "--disk", "/:999999G")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("GB free", r.stdout)
+
+    def test_bad_disk_spec_exits_2_so_the_slot_reports_a_broken_gate(self):
+        for spec in ("nocolon", "/:abcG", ":90"):
+            self.assertEqual(self.gate("check", "--disk", spec).returncode, 2, spec)
+
+    def test_running_process_blocks(self):
+        sleeper = subprocess.Popen(["sleep", "20"])
+        try:
+            r = self.gate("check", "--no-process", "sleep")
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("sleep process", r.stdout)
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+    def test_report_is_json_with_every_reading(self):
+        d = json.loads(self.gate("report", "--disk", "/").stdout)
+        for key in ("memory_pressure_level", "cpu_idle_pct", "disk_used_pct", "disk_free_gb",
+                    "booted_simulator_count", "build_processes"):
+            self.assertIn(key, d)
+
+
+class HookTests(unittest.TestCase):
+    def hook(self, prompt, skill_dir=SKILL_DIR):
+        env = dict(os.environ, ORCHESTRATOR_SKILL_DIR=str(skill_dir))
+        return subprocess.run([PY, "-I", str(HOOK)], input=json.dumps({"prompt": prompt}),
+                              env=env, capture_output=True, text=True, timeout=30)
+
+    def test_the_marker_the_hook_needs_is_in_skill_md(self):
+        sys.path.insert(0, str(HOOK.parent))
+        import importlib
+        hook = importlib.import_module("suggest_orchestrator")
+        self.assertIn(hook.MARKER, (SKILL_DIR / "SKILL.md").read_text())
+
+    def test_matching_prompt_adds_the_note(self):
+        r = self.hook("please work through these rows overnight")
+        self.assertEqual(r.returncode, 0)
+        out = json.loads(r.stdout)
+        self.assertIn("/orchestrator", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_silent_cases(self):
+        for prompt in ("/orchestrator start", "Row A1 ... write <notes>/5x-READY-A1.md overnight",
+                       "fix the price watch bug", ""):
+            r = self.hook(prompt)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, ""), prompt)
+
+    def test_silent_when_the_skill_is_not_this_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "SKILL.md").write_text("name: orchestrator\n")
+            self.assertEqual(self.hook("overnight please", d).stdout.strip(), "")
+            self.assertEqual(self.hook("overnight please", Path(d) / "missing").stdout.strip(), "")
+
+    def test_bad_input_never_blocks(self):
+        env = dict(os.environ, ORCHESTRATOR_SKILL_DIR=str(SKILL_DIR))
+        r = subprocess.run([PY, "-I", str(HOOK)], input="not json", env=env,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 
 if __name__ == "__main__":

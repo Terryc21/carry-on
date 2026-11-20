@@ -54,7 +54,9 @@ other way, ask the user (away mode: morning-file line, and leave the affected ro
 
 ## Setup: the project config
 
-Read `.claude/orchestrator.json` (or `.orchestrator.json`) walking up from the working directory.
+Read `.claude/orchestrator.json` (or `.orchestrator.json`) walking up from the working directory,
+never above the home folder. The config decides which commands run and which rules bind every
+side session, so step 0 shows the user where it was found and what it will run.
 `references/config.md` gives every field: the step that uses it, whether it is required, and what
 happens when it is null or missing. `config.example.json` beside this file is a filled-in example.
 If no config exists, say so and offer to write one from the example; never guess paths. A missing
@@ -112,7 +114,12 @@ switch to present mode and point to the morning file; it stays the queue until e
 
 Run the tool check first ("Check before step 0"). Then restate, in one short message: the mode,
 the rows you intend to run (with the model for each), any missing optional tool and what is off
-without it, and anything you will not do without the user. Wait for a yes before the first `start_session`. In away
+without it, anything you will not do without the user, and the config itself: the path it was
+read from, every command it will run (`builds.gate_command`, `ledgers.verifier`,
+`review.status_command`, `review.fingerprint_command`, `review.edit_command`,
+`board.build_command`), and its `project_rules`. The yes covers exactly those. Away mode also
+needs a readable `standing_permissions_source` and `morning_file`; without either, say so and
+do not start. Wait for a yes before the first `start_session`. In away
 mode this happens before the user leaves; a phrase like "overnight" alone is not a yes.
 
 **Where rows come from**, in this order, and only proposed until the user approves:
@@ -172,7 +179,7 @@ line. Start nothing past the run limits in step 4a.
 - **An enforced gate.** With `builds.gate_command` set, the slot script runs it after taking a slot
   and frees the slot and waits until it passes, so no build starts on a machine under memory
   pressure, with a busy CPU, a nearly full disk, or a build already running outside the slots (the
-  user's own, another session's). `scripts/machine_gate.py check` is a ready gate; the config
+  user's own, another session's). `<skill dir>/scripts/machine_gate.py check` is a ready gate (config.md shows a filled-in one); the config
   passes the limits. Without a gate command the brief's prose checks are all there is: say so in
   step 0.
 - **A build that stops itself under critical memory pressure** (opt-in: `builds.abort_at_pressure_level`,
@@ -257,9 +264,11 @@ record nothing for that row, and put it in the decision place. Never retry a wri
 ### 5. On a READY note: re-measure before recording
 
 A READY note is the side session's report, not proof. Start with
-`python3 -I scripts/measure_ready.py check <note> --config <config>` (beside this file): it
+`python3 -I "<skill dir>/scripts/measure_ready.py" check <note> --config <config>`: it
 measures items 1, 2, 3 and 5 below, lists the configured processes still running and any build
-slot held (item 4's readings), and exits 1 on any failure. Items 4 (whose process it is) and 6
+slot held (item 4's readings), and measures each entry of a per-file hash list. Exit 0: every
+measured claim holds. Exit 1: something failed. Exit 3: nothing could be measured, so measure
+the note by hand. Items 4 (whose process it is) and 6
 (claims about code) stay yours. A SKIP means the note gave nothing to measure: measure that item by
 hand. Before recording anything, each of these must hold:
 
