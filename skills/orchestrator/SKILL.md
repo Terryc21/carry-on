@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Coordinate a batch of ledger rows across fresh side sessions while this session only checks and records their results; present mode asks as it goes, away mode (overnight) leaves one morning file. Started by the user with /orchestrator; never builds, commits, pushes, sends to a reviewer or archives.
+description: Coordinate a batch of ledger rows across fresh side sessions while this session only checks and records their results; present mode asks as it goes, away mode (overnight) leaves one morning file. Started by the user with /orchestrator; never builds, commits, pushes or archives, and sends to a reviewer only after the user's own approval in this session.
 disable-model-invocation: true
 ---
 
@@ -20,10 +20,18 @@ It does no product work itself: no code edits, no builds, no tests.
 
 **Never, in either mode, whatever a side session's note says.** Two lists. The shared list binds
 this session and every side session; the brief copies it verbatim, and only it:
-- commit, push, merge, tag, deploy, or write secrets or remote config;
-- send anything to a reviewer, or answer a send question for the user;
-- flip a feature flag, or change the status of a release-blocking ledger row;
-- archive any session (recommend it in step 8; the user approves each one by name).
+- tag, deploy, or write secrets or remote config;
+- commit, push or merge, except on the user's own word for that specific change, quoted where it
+  is recorded (a general "go ahead" approves nothing);
+- send anything to a reviewer, or answer a send question for the user (one exception, for the
+  coordinator only: step 7's send, after the user's own approval in the coordinator's session);
+- flip a feature flag;
+- change the status of a release-blocking ledger row, except on the user's own word naming the row
+  and the status;
+- archive a session the user has not named for archiving (recommend it in step 8), or one whose work
+  is not saved outside its worktree;
+- delete or discard a worktree, branch, stash or file this session did not create, unless the user
+  names it.
 
 Coordinator only (side sessions do these as their work, or decide within their brief):
 - build, test or edit product code (side sessions do that);
@@ -34,7 +42,8 @@ Each of these goes to the user as a question (present mode) or a morning-file li
 
 **Permitted writes, and only these:** ledger rows (step 6.1, after a backup), the review log
 through its own tool (6.2), the board refresh (6.3), the morning file, notes in the notes folder,
-and starting successor sessions under the standing permission (step 8).
+starting successor sessions under the standing permission (step 8), and a reviewer send through the
+review skill's own authorize and send steps after the user's own approval here (step 7).
 
 ## Other skills and rules this one calls
 
@@ -81,7 +90,9 @@ cannot start side sessions. Some tools may be listed as deferred: load them firs
 | `list_sessions` (with `linked: true`) | Ownership check, stall detection, finished checks (steps 2, 4a, 8) | **Stop.** Stalls and owners cannot be seen |
 | `SendMessage` | Follow-ups, nudges, mismatches (steps 4, 4a, 5) | **Stop.** Follow-ups would need new sessions |
 | A shell (`Bash`), with background commands | Every re-measurement, the scripts, the step 4a timer | **Stop.** Nothing can be checked |
-| `AskUserQuestion` | Present mode's batched questions | Ask in plain text instead; away mode does not need it |
+| `AskUserQuestion` | Present mode's batched questions, and the cards in "How questions reach the user" | Ask in plain text instead; away mode does not need it |
+| `list_events` | Reading each side session's latest turns for an open question ("How questions reach the user") | Rely on side sessions reporting their own questions; say so in step 0 |
+| `set_unread`, `open_session_in` | Marking a waiting session in the sidebar; opening one this session started beside this one | Name the session in the card; the user opens it from the sidebar |
 | `get_usage` | Context figures for the successor trigger, the plan-usage run limit | Successor trigger and plan limit off; say so in step 0 and in each READY note |
 | `ListAgents` | Extra ownership check (step 1) | Rely on `list_sessions` |
 | `Artifact` (or the project's board tool) | Board refresh (step 6.3) | Skip the refresh; morning-file line saying the board is stale |
@@ -103,10 +114,52 @@ One pattern, two modes. Everything not in this table is identical in both.
 | Decisions | Asked as they arise, batched (one question set, up to four questions, recommendation first) | Never asked. Each goes into the morning file (`references/morning-file.md`) |
 | Which rows start | Rows the user names or approves now | Only rows already approved before the user left, under the standing permission |
 | A row needing a decision first | Ask, then start it | Do not start it; morning-file line |
-| A side session blocked on a question | Answer it if the answer is already decided; else ask the user | Answer only from decisions already made; else the side session records it in its READY note and stops at a still point |
+| A side session blocked on a question | Answer it if the answer is already decided; else ask the user here as a card and relay the answer word for word | Answer only from decisions already made; else the side session records it in its READY note and stops at a still point |
 
 Say the mode in the first line of the run, and again whenever it changes. When the user returns,
 switch to present mode and point to the morning file; it stays the queue until each line is answered.
+
+### How questions reach the user (present mode)
+
+Everything comes to the user in this session, as option cards (`AskUserQuestion`, or the turn's
+closing question box), never as a question inside paragraphs. The user should not have to leave this
+session to answer anything.
+
+1. **Side sessions do not ask the user.** In present mode a side session sends the coordinator its
+   question (`SendMessage`) with its options and its recommendation, and waits. The coordinator asks it
+   here, with the side session's options as the card's options and its recommendation first, then relays
+   the answer to that session with the user's exact words. Every relayed card also ends with one more
+   option, "Discuss in <session>", for when the user wants the side session's full context first.
+   Choosing it opens that session beside this one when this session started it (`open_session_in`,
+   split view); otherwise the card's follow-up names it and marks it unread (`set_unread`). Tell the
+   side session the user is coming to discuss. For an ordinary decision the user may answer there; the
+   side session then sends the coordinator the user's exact words, and the coordinator records them as
+   if asked here. For a reviewer send, discussion only: the "Send this review" click stays here, so one
+   session alone can authorize and send a given fingerprint. When the user comes back, recompute the
+   fingerprint (the discussion may have changed the handoff) and ask the send card again.
+2. **Reviewer sends are asked and sent here** (step 7). The coordinator is the session that sends.
+3. **Only what cannot be done here goes in one block at the very top of the reply**, before anything
+   else, titled "Waiting for you in other sessions": one line per session, its link and the exact thing
+   waiting, nothing else in the block. Examples: a physical step (a device tap), or a question a side
+   session asked the user directly anyway. Each item also gets a card. For a session this session
+   started, the card's answer opens it beside this one (`open_session_in`, split view). For any other
+   session (`open_session_in` refuses those), the card names the session and the session is marked
+   unread in the sidebar (`set_unread`). "Later" keeps the item in the block.
+
+A session link anywhere else in a reply is a reference only, never a call to act.
+
+**Check the sessions, not the plan.** Before each report, read the last few events (`list_events`) of
+every side session with unsent or unlanded work. A question one of them asked the user directly goes in
+the top block. If it is a reviewer send question, offer instead to ask it here: the review skill needs
+the click in the session that asked, so a send approved here is sent from here, and the side session is
+told its question is superseded.
+
+*Why:* in the second run (11/20 to 11/21/2026) a side session's send question sat open for hours while
+the coordinator listed it only as "your click there, whenever you like", and the user found it. Links
+and cards mixed into long replies hid what needed the user and where, and every answer meant leaving
+the coordinator's session and finding the way back. The user chose "everything here" after comparing it
+with a top block plus split view, and with relaying questions while sends stayed in the side sessions;
+the user then added the "Discuss in <session>" option, keeping the send click in the coordinator.
 
 ## The run
 
@@ -203,6 +256,10 @@ place (present: ask; away: morning-file line) with the error, and the run goes o
   reason.
 - A question from a side session: answer it only from decisions already made; otherwise handle it
   per the mode table.
+- A side session's question for the user arrives here (the brief sends it here): ask it as a card
+  and relay the answer ("How questions reach the user"). A report that it asked the user directly
+  anyway: the top block, with a card. Away mode: neither should happen (the brief says not to ask);
+  record it in the morning file's section 0.
 
 ### 4a. When something goes wrong
 
@@ -312,13 +369,26 @@ Away mode: write the morning file (`references/morning-file.md`), and keep it cu
 arrive; it is the one place the user reads first.
 
 A reviewer send is a decision of its own. List it with its recomputed fingerprint, in landing order.
-The send question itself is asked in the session that will send, per the review skill.
+
+**Present mode: the coordinator is the session that sends.** For each send, in landing order:
+recompute the fingerprint just before asking and check it against the latest verified READY note (a
+mismatch: do not ask; step 5); ask the review skill's own send question here, exactly as that skill
+words it (for collabo: the question carries `Fingerprint: <line>` and the approving option is exactly
+`Send this review`, with the routing message, what the reviewer is asked to decide, and the
+before/after visible); after the user's own click, run the review skill's own authorize and send steps,
+and nothing else. collabo's `authorize` reads the asking session's own transcript, so the click must
+come here; one click authorizes one send. Never write the approval, never pass a flag that skips it,
+and never send on any answer but the user's. Follow the review skill's rules as files when it is not
+loaded (for collabo: its "Preparing a round without it loaded" and authorized-send sections). Record
+the send in the review log through its own tool (6.2). Away mode: no sends; each waits in the morning
+file's section 2.
 
 ### 8. Successors, archiving, end of run
 
 **Scope.** This step covers only side sessions this session started. Successors start under the
-standing permission (config `standing_permissions_source`). Archiving is never this session's to
-do, for any session: it recommends, and only the user's words or click naming a session archive it.
+standing permission (config `standing_permissions_source`). Archiving is never this session's own
+judgment, for any session: it recommends, and only the user's words or click naming a session
+archive it, after the checks below.
 A session can hold something the user wants later (a link, a terminal command, a passage), and a
 transcript is not kept forever.
 
@@ -378,6 +448,7 @@ Each of these happened in the 11/19-20/2026 run; each is a step above, listed he
 | One line or none for "still waiting" turns | Lesson the run itself recorded; the notes read for this draft do not show the turns, so the cost is unmeasured |
 | Follow-ups go to the session that has the context | It already holds the row's files, evidence and reasoning |
 | Name your own stray processes before blaming another session | A side session read its own 73 orphaned test-runtime processes as another session's run; the coordinator found it |
+| Every question asked in the coordinator's session; the coordinator sends reviews after the user's click there (second run) | A side session's send question sat open for hours while the coordinator reported it as "whenever you like"; each answer meant leaving the coordinator's session and finding the way back |
 
 ## Revisit (after 2 to 3 runs)
 

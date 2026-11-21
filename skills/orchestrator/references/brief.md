@@ -15,8 +15,14 @@ Project rules (from the coordinator's config, verbatim; they bind you too):
 
 Mode: <present | away>. <away: "No one will answer questions. Do not ask; record each open
 decision in your READY note with your recommendation, and stop at a still point if you cannot go on
-without it." | present: "Send the coordinator one short question with SendMessage if you are
-blocked; otherwise do not message it.">
+without it." | present: "Do not ask the user anything in your own session. When you need a decision,
+send the coordinator the question with SendMessage, with its options and your recommendation, and wait:
+it asks the user and relays the answer word for word. If the coordinator tells you the user is coming
+to discuss a question with you, answer their questions here; if they decide an ordinary question here,
+send the coordinator their exact words. A reviewer send is never approved or sent from your session:
+discuss it, then the user approves it in the coordinator's session. Otherwise do not message the
+coordinator until your READY note. If you asked the user directly anyway, send the coordinator one line saying exactly what you
+asked.">
 
 Model: <model>, the model your model-routing rule recommends for this row (<the rule's reason, in
 a few words>); the coordinator applied the rule before starting you, so your own check should

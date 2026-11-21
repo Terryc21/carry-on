@@ -135,6 +135,12 @@ a measured 0 is a leftover), the ledger backup baseline, and review-status parsi
 - How long transcripts stay on disk. They outlive archiving but not deletion, and old ones are
   removed eventually, so anything needed for long belongs in a file the handoff block lists.
 
+## Also in this repository
+
+- [orchestrator](skills/orchestrator/README.md) (provisional): coordinates a batch of ledger rows across
+  fresh side sessions, re-measures each result before recording it, and brings every decision to you in
+  one session. It uses carry-on for its own handoffs and archive checks.
+
 ## More Claude Code skills
 
 Other skills from the same author, each in its own repository.

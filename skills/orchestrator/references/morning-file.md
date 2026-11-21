@@ -12,6 +12,13 @@ Everything below waits on you. <What was not done overnight: nothing committed, 
 <Fingerprints recomputed at <time from the measurement> and matching their READY notes | which did
 not.> Board: <url>
 
+## 0. Questions open in other sessions right now (checked <MM/DD/YYYY HH:MM>)
+
+Measured from each side session's latest turns (`list_events`), not from the plan. One line per
+session: its link and the exact question it is asking, nothing else. When the user returns, each
+line also becomes a card in the coordinator's session (SKILL.md, "How questions reach the user").
+"None" when none is open.
+
 ## 1. Decisions (answer these first; sends wait on some)
 
 | # | Item | Question | Likelihood | Recommended |
@@ -19,7 +26,8 @@ not.> Board: <url>
 
 ## 2. Reviewer sends, in this order
 
-Each needs your own approval in the session that sends. <Stack and landing order.>
+When you return, the coordinator asks each one in its own session, in this order; your click there
+authorizes it and the coordinator sends it. <Stack and landing order.>
 
 | Order | Item | Waits on | Fingerprint |
 |---|---|---|---|
