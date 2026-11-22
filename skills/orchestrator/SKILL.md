@@ -161,6 +161,19 @@ the coordinator's session and finding the way back. The user chose "everything h
 with a top block plus split view, and with relaying questions while sends stayed in the side sessions;
 the user then added the "Discuss in <session>" option, keeping the send click in the coordinator.
 
+**A side session with an open question cannot read your messages.** While a session waits on a
+blocking question (an `AskUserQuestion` card, not the turn's closing box), messages to it queue unread
+until that question is answered or dismissed. So before sending a side session anything that changes
+what it should do (a "superseded, don't send", a stop, a new brief), check its last events for an open
+blocking question. If there is one: put that session in the top block first, with a card whose answer
+clears it (or tells the user to dismiss it), and send your message only after the question is cleared.
+A question already settled here still has to be cleared there; say which answer matches the decision
+already made. The turn's closing box does not block messages; list it only if its question is still live.
+
+*Why:* in the same run a "superseded, don't send" message never reached a side session while its send
+question was open; the user answered the stale question and the side session sent a duplicate (it
+failed harmlessly). The user approved this rule on 11/21/2026.
+
 ## The run
 
 ### 0. Confirm before starting anything
@@ -449,6 +462,7 @@ Each of these happened in the 11/19-20/2026 run; each is a step above, listed he
 | Follow-ups go to the session that has the context | It already holds the row's files, evidence and reasoning |
 | Name your own stray processes before blaming another session | A side session read its own 73 orphaned test-runtime processes as another session's run; the coordinator found it |
 | Every question asked in the coordinator's session; the coordinator sends reviews after the user's click there (second run) | A side session's send question sat open for hours while the coordinator reported it as "whenever you like"; each answer meant leaving the coordinator's session and finding the way back |
+| Clear a side session's open question before messaging it (second run) | A "superseded, don't send" message never reached a side session while its send question was open; the user answered the stale question and the side session sent a duplicate (failed harmlessly) |
 
 ## Revisit (after 2 to 3 runs)
 
