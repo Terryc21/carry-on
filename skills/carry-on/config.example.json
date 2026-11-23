@@ -39,12 +39,12 @@
   },
 
   "processes": {
-    "execs": ["xcodebuild", "xctest", "pytest", "unittest", "jest", "vitest", "gradle", "cargo"],
+    "execs": ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", "pytest", "unittest", "jest", "vitest", "gradle", "cargo"],
     "scripts": [],
     "ignore": []
   },
 
-  "area_depth2": ["Sources", "Tests", "src", "lib", "tests"],
+  "area_depth2": ["Sources", "Tests", "src", "lib", "tests", "app", "packages"],
   "untracked_noise_regex": "(^|/)(build|DerivedData|\\.build|node_modules|\\.claude|dist|\\.venv)/$|\\.log$|(^|/)\\.DS_Store$",
 
   "project_rules": [

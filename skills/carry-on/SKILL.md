@@ -44,6 +44,7 @@ so where it appears:
 
 | Step | In the desktop app | Elsewhere |
 |---|---|---|
+| 6: find the latest session title | `list_sessions` | The newest continuation block's `Next session:`, named as the source and marked unconfirmed (the file can lag) |
 | 6: start the next session | A card the user starts with one click | The brief goes in step 7's question; the user starts the session |
 | 6: detach it, mark this session's title | `detach_session`, `set_session_title` | Skip |
 | 8: being woken by the next session | Possible until it is detached | Does not happen |
@@ -140,7 +141,8 @@ just now:
   from memory or from this session's earlier reading. Rows change under you; the script's LEDGER
   ROWS CHANGED section shows what moved today.
 - **(c) A copy is saved outside its worktree,** in `safe_copy_dir`, as a patch or a git bundle, with
-  its SHA-256, and **checked**: every tracked change is in the patch (compare the file lists), every
+  its SHA-256, and **checked**: every tracked change is in the patch (`git -C <worktree> diff HEAD
+  --name-only` against the patch's `diff --git` lines), every
   new file is either in the tarball or named on the script's "left out" line, and the patch applies
   (`git apply --check` in a scratch copy) or the bundle verifies (`git bundle verify`). A patch saved
   before later edits does not carry those edits.
@@ -289,7 +291,9 @@ at a block that fails its own lint. An error in another session's block does not
 
 Use `session_title_pattern` from the config, for example `"MyApp {number}{letter}"`. Find the latest
 title in use from the live session list (in Claude Code's desktop app: `list_sessions`), not from
-memory and not from the continuation file, which lags. Take the next letter; after `z`, the number
+memory and not from the continuation file, which lags. Without a live session list (outside the
+desktop app), use the newest continuation block's `Next session:` and say in step 7 that the name
+comes from there and is unconfirmed. Take the next letter; after `z`, the number
 goes up and the letter restarts at `a`. With no pattern configured, propose a name and say it is a
 proposal.
 

@@ -69,6 +69,9 @@ TODAY = dt.date.today()
 DEFAULT_NOISE = r"(^|/)(build|DerivedData|\.build|node_modules|\.claude|dist|\.venv)/$|\.log$|(^|/)\.DS_Store$"
 DEFAULT_EXECS = ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", "pytest", "unittest", "jest", "vitest",
                  "gradle", "cargo"]
+DEFAULT_AREA_DEPTH2 = ["Sources", "Tests", "src", "lib", "tests", "app", "packages"]
+# A launched script's file extension, dropped before matching: `node …/vitest/vitest.mjs` is vitest.
+SCRIPT_EXT_RE = re.compile(r"\.(m?js|cjs|py|rb)$")
 SHELLS = {"zsh", "bash", "sh", "-zsh", "-bash", "fish"}
 # Programs that run another program named in their arguments: `python3 -m pytest`, `npx jest`, `uv run pytest`.
 LAUNCHER_RE = re.compile(r"^(python[\d.]*|Python|pypy[\d.]*|node|npx|pnpm|yarn|bun|bunx|uv|uvx|poetry|pipenv|hatch|env|ruby|bundle)$")
@@ -220,7 +223,7 @@ class Git:
         self.main = cfg.get("main_branch", default="main")
         self.remote = cfg.get("remote", default="origin")
         self.subdir = (cfg.get("subdir") or "").strip("/")
-        self.depth2 = set(cfg.get("area_depth2", default=["Sources", "Tests", "src", "lib", "tests", "app", "packages"]))
+        self.depth2 = set(cfg.get("area_depth2", default=DEFAULT_AREA_DEPTH2))
         self.noise = re.compile(cfg.get("untracked_noise_regex", default=DEFAULT_NOISE))
 
     def __call__(self, *args, cwd=None, timeout=120):
@@ -416,7 +419,7 @@ def launched_program(words):
         if w.startswith("-") or w in LAUNCHER_VERBS or "=" in w:
             i += 1
             continue
-        return os.path.basename(w)
+        return SCRIPT_EXT_RE.sub("", os.path.basename(w))
     return None
 
 
@@ -622,16 +625,24 @@ STATUS_RE = re.compile(r"@status:\s*([a-z-]+)")
 NAME_DATE_RE = re.compile(r"(20\d{2})-?(\d{2})-?(\d{2})")
 
 
+def is_separator(line):
+    """A Markdown table's separator row: `|---|:--:|`."""
+    return line.lstrip().startswith("|") and "-" in line and set(line.replace("|", "").strip()) <= set("-: ")
+
+
 def rows(path):
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     res = {}
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
         m = ROW_RE.match(line)
-        if not m or set(line.replace("|", "").strip()) <= set("-: "):
+        if not m or is_separator(line):
             continue
+        if i + 1 < len(lines) and is_separator(lines[i + 1]):
+            continue  # a table's header row (`| ID | Title |`), not a ledger row
         rid, key, n = m.group(1), m.group(1), 2
         while key in res:
             key = f"{rid}#{n}"
@@ -715,6 +726,12 @@ def newest_block(path):
     return blocks[1] if len(blocks) > 1 else text
 
 
+def mentions(name, text):
+    """Whether text names `name` as a whole word: `ui` is not mentioned by "build" or "guide", and
+    `fix` is not mentioned by "fix-login". Path separators and punctuation count as boundaries."""
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) is not None
+
+
 def coverage(cfg, gitinfo):
     sources = {}
     pg = cfg.get("plan_glob")
@@ -737,7 +754,7 @@ def coverage(cfg, gitinfo):
             subjects.append(("branch", b["branch"], [b["branch"], b["sha"]]))
     hints = []
     for kind, label, needles in subjects:
-        found = sorted({src for src, text in sources.items() for n in needles if n and n in text})
+        found = sorted({src for src, text in sources.items() for n in needles if n and mentions(n, text)})
         hints.append({"kind": kind, "subject": label, "searched_for": needles, "mentioned_in": found})
     return {"plan": str(plan) if plan else None, "searched": sorted(sources), "hints": hints}
 

@@ -220,6 +220,8 @@ class ProcessMatchTests(unittest.TestCase):
             "node node_modules/.bin/vitest run": "vitest",
             "env CI=1 pytest": "pytest",
             "python3 /usr/local/bin/pytest -q": "pytest",
+            "node /p/node_modules/vitest/vitest.mjs run": "vitest",
+            "node /p/node_modules/jest/bin/jest.js --ci": "jest",
         }
         for cmd, expected in cases.items():
             with self.subTest(cmd):
@@ -231,7 +233,7 @@ class ProcessMatchTests(unittest.TestCase):
 
     def test_arguments_are_not_programs(self):
         for cmd in ("grep pytest notes.md", "vim pytest.ini", "python3 analyze.py --runner pytest",
-                    "python3 -c print(1)", "less jest.config.js"):
+                    "python3 -c print(1)", "less jest.config.js", "node server.js", "python3 build.py"):
             with self.subTest(cmd):
                 self.assertIsNone(self.match(cmd))
 
@@ -355,6 +357,54 @@ class StatusItemTests(unittest.TestCase):
         self.assertEqual(by["A1"]["last_date"], "2026-11-02")
         self.assertEqual(by["A2"]["owner"], "Sam")  # the heading wins
         self.assertTrue(by["A2"]["owners_disagree"])
+
+
+class ExampleConfigDefaultsTests(unittest.TestCase):
+    """Review finding 8 (11/12/2026): copying the example must not turn off the script's defaults."""
+
+    def test_example_lists_match_the_defaults(self):
+        ex = json.loads(EXAMPLE.read_text())
+        self.assertEqual(ex["processes"]["execs"], si.DEFAULT_EXECS)
+        self.assertEqual(ex["area_depth2"], si.DEFAULT_AREA_DEPTH2)
+        self.assertEqual(ex["untracked_noise_regex"], si.DEFAULT_NOISE)
+
+
+class MentionTests(unittest.TestCase):
+    """Review finding 9: a coverage hint counts whole-word mentions only."""
+
+    def test_whole_words_only(self):
+        self.assertFalse(si.mentions("ui", "Build the guide"))
+        self.assertFalse(si.mentions("fix", "see branch fix-login"))
+        self.assertFalse(si.mentions("a585-r7", "worktree a585-r7-6l-8b9f53"))
+        self.assertTrue(si.mentions("ui", "Rework the UI and ui tests"))
+        self.assertTrue(si.mentions("fix", "branch `fix`, then land"))
+        self.assertTrue(si.mentions("a585-r7-6l-8b9f53", ".claude/worktrees/a585-r7-6l-8b9f53/"))
+        self.assertTrue(si.mentions("claude/feature-x", "pushed claude/feature-x."))
+
+
+class LedgerRowsTests(unittest.TestCase):
+    """Review finding 10: a table's header row is not a ledger row."""
+
+    def rows(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "L.md"
+            p.write_text(text)
+            return si.rows(p)
+
+    def test_header_rows_are_skipped(self):
+        res = self.rows("| ID | Title |\n|---|---|\n| A1 | one @status:open |\n\n"
+                        "| ID | Title |\n|:--|--:|\n| B1 | two |\n")
+        self.assertEqual(list(res), ["A1", "B1"])
+        self.assertEqual(res["A1"]["status"], "open")
+
+    def test_adding_a_table_does_not_rename_later_rows(self):
+        before = self.rows("| ID | T |\n|---|---|\n| A1 | x |\n")
+        after = self.rows("| ID | T |\n|---|---|\n| Z9 | new |\n\n| ID | T |\n|---|---|\n| A1 | x |\n")
+        self.assertEqual(before["A1"], after["A1"])
+        self.assertNotIn("ID", after)
+
+    def test_a_row_without_a_header_still_counts(self):
+        self.assertEqual(list(self.rows("| A1 | lone row |\n")), ["A1"])
 
 
 if __name__ == "__main__":
