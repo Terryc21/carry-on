@@ -72,6 +72,8 @@ DEFAULT_EXECS = ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", 
 DEFAULT_AREA_DEPTH2 = ["Sources", "Tests", "src", "lib", "tests", "app", "packages"]
 # Hand off past this much context (cost rule R2, adopted 11/20/2026); the orchestrator uses the same key.
 DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS = 250_000
+# Past this, hand off mid-item at the next still point instead of waiting for an item boundary.
+DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS = 400_000
 # A launched script's file extension, dropped before matching: `node …/vitest/vitest.mjs` is vitest.
 SCRIPT_EXT_RE = re.compile(r"\.(m?js|cjs|py|rb)$")
 SHELLS = {"zsh", "bash", "sh", "-zsh", "-bash", "fish"}
@@ -139,9 +141,17 @@ def config_problems(d):
         v = (d.get("processes") or {}).get(k)
         if v is not None and not _is_str_list(v):
             p.append(f"processes.{k} must be a list of strings")
-    t = d.get("successor_at_context_tokens")
-    if t is not None and (isinstance(t, bool) or not isinstance(t, int) or t <= 0):
-        p.append("successor_at_context_tokens must be a whole number of tokens above 0")
+    valid = {}
+    for k, default in (("successor_at_context_tokens", DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS),
+                       ("successor_hard_ceiling_tokens", DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS)):
+        t = d.get(k)
+        if t is not None and (isinstance(t, bool) or not isinstance(t, int) or t <= 0):
+            p.append(f"{k} must be a whole number of tokens above 0")
+        else:
+            valid[k] = default if t is None else t
+    if len(valid) == 2 and valid["successor_hard_ceiling_tokens"] <= valid["successor_at_context_tokens"]:
+        p.append(f"successor_hard_ceiling_tokens ({valid['successor_hard_ceiling_tokens']:,}) must be above "
+                 f"successor_at_context_tokens ({valid['successor_at_context_tokens']:,})")
     if d.get("coverage_sources") is not None and not isinstance(d["coverage_sources"], dict):
         p.append("coverage_sources must be an object of {label: path}")
     return [x for x in p if x]
@@ -793,8 +803,9 @@ def human(r, git):
     L.append(f"  config: {r['config']}")
     for rule in r["project_rules"]:
         L.append(f"  rule: {rule}")
-    L.append(f"  hand off past: {r['successor_at_context_tokens']:,} tokens of context "
-             f"(successor_at_context_tokens; measure this session with get_usage)")
+    L.append(f"  hand off past: {r['successor_at_context_tokens']:,} tokens of context at an item boundary, "
+             f"{r['successor_hard_ceiling_tokens']:,} mid-item (successor_at_context_tokens, "
+             f"successor_hard_ceiling_tokens; measure this session with get_usage)")
     L.append("")
     L.append(f"GIT  {g['main']} HEAD {g['head']}")
     L.append(f"  {g['main']} vs remote (cached refs): {n_or_unknown(g['main_unpushed_cached'])} unpushed, {n_or_unknown(g['main_behind_cached'])} behind"
@@ -988,6 +999,8 @@ def main(argv=None):
         "project_rules": cfg.get("project_rules", default=[]),
         "successor_at_context_tokens": cfg.get("successor_at_context_tokens",
                                                default=DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS),
+        "successor_hard_ceiling_tokens": cfg.get("successor_hard_ceiling_tokens",
+                                                 default=DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS),
         "measured_at": dt.datetime.now().isoformat(timespec="seconds"),
         "git": gitinfo,
         "processes": processes(cfg),

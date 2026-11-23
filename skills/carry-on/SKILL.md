@@ -64,7 +64,16 @@ whenever a session asks whether it should hand off, measure (step 1) and say in 
 of the line the session is on; past it, recommend handing off at the next boundary. *Why:* every call
 re-reads the whole context, so each reply costs more as a session grows; from 11/15 to 11/18/2026,
 57% of input tokens were re-read by sessions already past 400,000 (cost rule R2, adopted 11/20/2026).
-The orchestrator hands its side sessions and itself off at the same key and default.
+
+**The hard ceiling.** Past `successor_hard_ceiling_tokens` (config; 400,000 tokens if unset), stop
+waiting for an item boundary: finish the current step, reach a still point (step 0), and hand off
+mid-item. Start nothing new meanwhile. The block's header sentence says "handoff: context", its
+Carried list names the item as unfinished with the step reached and the next one, and its Dead ends
+section carries what this session ruled out, which is what a mid-item handoff would otherwise lose.
+*Why:* a long hunt may never reach an item boundary, and the 250,000 line waits for one; the same
+measurement put most of the re-read cost above 400,000.
+
+The orchestrator hands its side sessions and itself off at the same two keys and defaults.
 
 ---
 
@@ -243,7 +252,7 @@ the file's own format where it differs):
 
 *Supersedes, for <lane>, the <date> "<previous session>" block's <section>. Everything else in that block stands.*
 
-*Measured <time>: this session's context <N> tokens (hand off past <successor_at_context_tokens>); weekly "all models" <P>% used, resets <MM/DD HH:MM>.*
+*Measured <time>: this session's context <N> tokens (hand off past <successor_at_context_tokens> at an item boundary, <successor_hard_ceiling_tokens> mid-item); weekly "all models" <P>% used, resets <MM/DD HH:MM>.*
 
 ### Verify first (measure; don't trust)
 ```bash

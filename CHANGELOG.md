@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- carry-on: a hard ceiling, `successor_hard_ceiling_tokens` (config; default 400,000, the
+  orchestrator's key and default). Past it, the skill recommends handing off mid-item at the next
+  still point instead of waiting for the item to finish; the block says "handoff: context" and names
+  the step reached, and its Dead ends section carries what was ruled out. The script checks the
+  ceiling is above `successor_at_context_tokens` and prints both. Before, a long hunt that never
+  reached an item boundary could grow without limit, since the 250,000 line waits for one.
+
 - carry-on: a required **Dead ends** section in every handoff block: each approach tried and dropped,
   what ruled it out, and what would reopen it, or "None this session". Before, a block carried
   conclusions only, so a successor could retry a path its predecessor had already closed, most of

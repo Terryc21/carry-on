@@ -171,13 +171,22 @@ class ConfigValidationTests(unittest.TestCase):
             "ledgers.gate must be": dict(ledgers={"dir": ".", "gate": "L.md"}),
             "successor_at_context_tokens must be": dict(successor_at_context_tokens="250k"),
         }
-        for bad in (0, -1, 2.5, True, "250000"):
-            with self.subTest(successor_at_context_tokens=bad):
-                self.assertTrue(any("successor_at_context_tokens" in p
-                                    for p in self.problems(successor_at_context_tokens=bad)))
         for expected, extra in cases.items():
             with self.subTest(expected):
                 self.assertTrue(any(expected in p for p in self.problems(**extra)), self.problems(**extra))
+        for key in ("successor_at_context_tokens", "successor_hard_ceiling_tokens"):
+            for bad in (0, -1, 2.5, True, "250000"):
+                with self.subTest(key=key, value=bad):
+                    self.assertTrue(any(f"{key} must be a whole number" in p for p in self.problems(**{key: bad})))
+
+    def test_the_hard_ceiling_must_be_above_the_threshold(self):
+        """A ceiling at or below the threshold would make every handoff a mid-item one."""
+        for extra in (dict(successor_hard_ceiling_tokens=250_000),
+                      dict(successor_at_context_tokens=500_000),
+                      dict(successor_at_context_tokens=300_000, successor_hard_ceiling_tokens=200_000)):
+            with self.subTest(**extra):
+                self.assertTrue(any("must be above successor_at_context_tokens" in p for p in self.problems(**extra)))
+        self.assertEqual(self.problems(successor_at_context_tokens=300_000, successor_hard_ceiling_tokens=500_000), [])
 
     def test_missing_git_root(self):
         self.assertIn('config needs "git_root"', si.config_problems({}))
@@ -195,15 +204,19 @@ class ConfigValidationTests(unittest.TestCase):
                 repo.close()
 
     def test_the_hand_off_threshold_is_reported(self):
-        """Cost rule R2: the report carries the threshold in use, the default when the config has none."""
-        for extra, expected in (({}, 250_000), (dict(successor_at_context_tokens=180_000), 180_000)):
+        """Cost rule R2: the report carries both lines in use, the defaults when the config has none."""
+        for extra, at, ceiling in (({}, 250_000, 400_000),
+                                   (dict(successor_at_context_tokens=180_000, successor_hard_ceiling_tokens=300_000),
+                                    180_000, 300_000)):
             repo = Repo(extra)
             try:
                 p = repo.cli("--json", "--no-gate")
                 self.assertEqual(p.returncode, 0, p.stderr)
-                self.assertEqual(json.loads(p.stdout)["successor_at_context_tokens"], expected)
+                r = json.loads(p.stdout)
+                self.assertEqual((r["successor_at_context_tokens"], r["successor_hard_ceiling_tokens"]), (at, ceiling))
                 h = repo.cli("--no-gate")
-                self.assertIn(f"hand off past: {expected:,} tokens", h.stdout)
+                self.assertIn(f"hand off past: {at:,} tokens of context at an item boundary, {ceiling:,} mid-item",
+                              h.stdout)
             finally:
                 repo.close()
 
@@ -393,6 +406,7 @@ class ExampleConfigDefaultsTests(unittest.TestCase):
         self.assertEqual(ex["area_depth2"], si.DEFAULT_AREA_DEPTH2)
         self.assertEqual(ex["untracked_noise_regex"], si.DEFAULT_NOISE)
         self.assertEqual(ex["successor_at_context_tokens"], si.DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS)
+        self.assertEqual(ex["successor_hard_ceiling_tokens"], si.DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS)
 
 
 class MentionTests(unittest.TestCase):

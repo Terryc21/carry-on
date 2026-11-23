@@ -86,6 +86,7 @@ names walking up from the current directory. Relative paths resolve against the 
 | `agent_name`, `human_name`, `reviewer_names` | no | Names as they appear in your review status file's "Next owner" lines. |
 | `session_title_pattern` | no | For example `"MyApp {number}{letter}"`. |
 | `successor_at_context_tokens` | no | Context size, in tokens, past which the skill recommends handing off at the next item boundary. Default 250,000, the same key and default as the orchestrator's. |
+| `successor_hard_ceiling_tokens` | no | Context size past which the skill recommends handing off mid-item, at the next still point, without waiting for the item to finish. Default 400,000, as in the orchestrator; it must be above `successor_at_context_tokens`. |
 | `plan_glob` | no | The newest matching file is "the plan". |
 | `continuation_file`, `continuation_lint` | no | The handoff note file, and a command (list of strings) that lints it. |
 | `safe_copy_dir` | no | Where patches and bundles of uncarried work are saved. |
