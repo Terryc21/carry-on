@@ -1,6 +1,6 @@
 ---
 name: carry-on
-description: Hand a coding session off safely. Measures everything still open in the project (uncommitted files in every git worktree, branches the server lacks, stashes, running builds, review turns, the release gate, ledger rows changed today), makes sure each item is carried by the plan, a ledger row, or a checked copy outside its worktree, prepends a short dated block to the project's continuation file, runs its lint, and names the next session. Never commits, pushes, archives, deletes or discards anything; those stay questions for the user. Also finds a path or passage that an earlier handed-off session had. Use when the user says "hand off", "carry on in a new session", "wrap up this session", "close this session", "write the continuation", or "carry-on", or asks to find something from an earlier session ("what was the path from 12c", "what did the last session say about").
+description: Hand a coding session off safely. Measures everything still open in the project (uncommitted files in every git worktree, branches the server lacks, stashes, running builds, review turns, the release gate, ledger rows changed today), makes sure each item is carried by the plan, a ledger row, or a checked copy outside its worktree, prepends a short dated block to the project's continuation file, runs its lint, and names the next session. Never commits, pushes, archives, deletes or discards anything; those stay questions for the user. Also finds a path or passage that an earlier handed-off session had. Use when the user says "hand off", "carry on in a new session", "should I hand off", "wrap up this session", "close this session", "write the continuation", or "carry-on", or asks to find something from an earlier session ("what was the path from 12c", "what did the last session say about").
 ---
 
 # carry-on: a session handoff that measures before it closes
@@ -13,7 +13,7 @@ turns "carried" into something checked rather than something remembered.
 
 **What this skill never does, at any step:** commit, push, close or archive a session, remove a
 worktree, delete a branch, drop a stash, discard a file, change the status of a release-blocking
-ledger row, or send anything to a reviewer. Each is a question for the user, asked once at the end
+ledger row, send anything to a reviewer, or retire a review round. Each is a question for the user, asked once at the end
 (step 7). Finishing and committing work is the session's normal job, done *before* this skill runs,
 under the project's usual rules. When it was not done, the skill does not commit it either: it saves
 a checked copy (step 3) and asks (step 7). Once the handoff is written, this session stops writing
@@ -44,6 +44,7 @@ so where it appears:
 
 | Step | In the desktop app | Elsewhere |
 |---|---|---|
+| 1: this session's context size and the week's plan use | `get_usage` | Not measured; the block's measured line says so |
 | 6: find the latest session title | `list_sessions` | The newest continuation block's `Next session:`, named as the source and marked unconfirmed (the file can lag) |
 | 6: start the next session | A card the user starts with one click | The brief goes in step 7's question; the user starts the session |
 | 6: detach it, mark this session's title | `detach_session`, `set_session_title` | Skip |
@@ -53,6 +54,17 @@ so where it appears:
 
 When a step's tool is missing, skip that step, say so in step 7's report, and go on. Never stop a
 handoff for want of a desktop-only tool.
+
+## When to hand off: at a token count, at an item boundary
+
+Hand off once this session's context passes `successor_at_context_tokens` (config; 250,000 tokens if
+unset; the script's report prints the value in use). Do it at the next item boundary, when the
+current item is finished or carried, never mid-item: step 0 still decides. Whenever carry-on runs, and
+whenever a session asks whether it should hand off, measure (step 1) and say in one line which side
+of the line the session is on; past it, recommend handing off at the next boundary. *Why:* every call
+re-reads the whole context, so each reply costs more as a session grows; from 11/15 to 11/18/2026,
+57% of input tokens were re-read by sessions already past 400,000 (cost rule R2, adopted 11/20/2026).
+The orchestrator hands its side sessions and itself off at the same key and default.
 
 ---
 
@@ -114,6 +126,12 @@ ledger rows changed since today's first backup, and name-mention coverage hints.
 
 Its last line lists what it cannot measure. Carry that line into the report: silence reads as clean.
 
+Then measure this session (desktop app; a deferred tool, so load it first): `get_usage` with
+`session_id: "self"`. Note `context.tokensUsed`, and the plan window "Weekly · all models": its
+`percentUsed` and `resetsAt`. All three go in the block's measured line (step 4), and the token count
+decides the recommendation above. When the tool is missing or a figure reads `unavailable`, write
+"not measured" for it; never estimate one (cost rules R2 and R9, adopted 11/20/2026).
+
 ## Step 2. Attribute every open item
 
 For each item the script lists (each dirty worktree, each branch ahead of main, each stash, each
@@ -143,7 +161,8 @@ just now:
 - **(c) A copy is saved outside its worktree,** in `safe_copy_dir`, as a patch or a git bundle, with
   its SHA-256, and **checked**: every tracked change is in the patch (`git -C <worktree> diff HEAD
   --name-only` against the patch's `diff --git` lines), every
-  new file is either in the tarball or named on the script's "left out" line, and the patch applies
+  new file is either in the tarball (the recipe's two counts below match) or under a folder the
+  script's "left out" line names, and the patch applies
   (`git apply --check` in a scratch copy) or the bundle verifies (`git bundle verify`). A patch saved
   before later edits does not carry those edits.
 
@@ -191,6 +210,13 @@ appears there, not that every file in it is described. Read the line.
   and `git bundle verify` it. Do not push the branch; that is a question for the user.
 - A pending question to the user → it goes in the continuation block's "Questions" list (step 4)
   verbatim, with the session it came from.
+- A review round ready but not sent → read its item's target release from the ledger now and
+  compare it with the target when the round was prepared (the round's own file, or the block that
+  first listed it as ready). If it moved, say so on the round's line in the Carried list, with both
+  targets, and put "hold or retire it" in step 7. With no earlier target on record, write "target
+  when prepared: not recorded". Never send or retire a round yourself. *Why:* on 11/19/2026 a round
+  sat ready to send for an item that had already moved to the next release (cost rule R5, adopted
+  11/20/2026).
 
 Then report a table, one row per item: item · owner · carried by (plan line / row ID + status / saved
 copy + SHA-256) · checked how (for a saved copy, include the script's "left out" line, or "none left
@@ -217,6 +243,8 @@ the file's own format where it differs):
 
 *Supersedes, for <lane>, the <date> "<previous session>" block's <section>. Everything else in that block stands.*
 
+*Measured <time>: this session's context <N> tokens (hand off past <successor_at_context_tokens>); weekly "all models" <P>% used, resets <MM/DD HH:MM>.*
+
 ### Verify first (measure; don't trust)
 ```bash
 python3 "<this skill's folder>/scripts/session_inventory.py"
@@ -226,6 +254,10 @@ Plan: `<plan path>` (next: <section>, <step>)
 ### Carried (where each open item lives)
 - <item>: plan <section> / row <ID> (<status>, read <time>) / saved `<path>` (SHA-256 `<first 12>`)
 - Owned by another live session, not carried here: <item> ("<session>")
+
+### Dead ends (ruled out; don't retry without new evidence)
+- <what was tried>: ruled out by <test, output or measurement, with its path or command> · reopen if <what would change that>
+- (or) None this session.
 
 ### Made or found this session
 - `<absolute path>`: <what it is, in a few words>
@@ -241,6 +273,18 @@ This session's transcript: `<absolute path to its .jsonl>`
 created or located that someone may look for later: a draft, a report, an exported file, a document
 the user asked it to find. Files the plan, a ledger row or a commit already names can be left out.
 This list is what saves a later session from digging through an old conversation for a path.
+
+**Dead ends** is required in every handoff block, even as "None this session": a missing section
+reads as "not recorded", and "None" as "nothing was tried and dropped". It lists each approach this
+session tried and dropped, and each hypothesis it disproved, so the next session does not spend its
+opening on paths already closed. Each entry names three things: what was tried; what ruled it out
+(the test, output or measurement, with its path or command where there is one); and what would
+reopen it. An approach dropped without a test says so ("not tested; dropped because …"), so the next
+session can tell a closed path from an untried one. List only the paths a successor would plausibly
+try next; the rest stays in the transcript. It matters most when a handoff lands mid-item: the
+item's conclusions travel in Carried, its dead ends only here. *Why:* a handoff note carries
+conclusions, and without the dead ends a successor retries what its predecessor ruled out (raised
+in "Unforget 1b", 11/23/2026).
 
 **Kept passages.** Some things exist only in the conversation and would be lost with it. Copy them,
 verbatim, into one file per session, `<safe_copy_dir>/<this session>-kept.md` (when `safe_copy_dir`
@@ -270,6 +314,7 @@ needed for longer belongs in the two lists above, not only in the transcript.
 
 Rules for the block:
 - Take the time from `date`; never type it from memory.
+- Never leave out the Dead ends section (above).
 - Every path in it must exist (`ls` each one): a dangling pointer sends the next session nowhere.
 - Facts in it were measured in this session, or are marked as not measured. No counts or version
   numbers unless the script just printed them, and then say when they were measured.
@@ -360,7 +405,8 @@ Then put the user's decisions as **one** question with choices, in this order:
 - remove worktrees whose work is on main or saved elsewhere (name each path);
 - delete branches already on main (the script's "leftovers"), or push or bundle ones the server lacks;
 - drop stashes (show `git stash show -p stash@{n} | head` first);
-- status changes for release-blocking ledger rows that this session's evidence supports.
+- status changes for release-blocking ledger rows that this session's evidence supports;
+- hold or retire a ready review round whose item's target release moved (step 3), naming both targets.
 
 Never act on any of these on silence or on a general "go ahead": each needs the user's words naming it.
 

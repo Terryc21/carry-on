@@ -169,7 +169,12 @@ class ConfigValidationTests(unittest.TestCase):
             "reviews.status_command must be": dict(reviews={"status_command": "tool status"}),
             "processes.execs must be": dict(processes={"execs": "pytest"}),
             "ledgers.gate must be": dict(ledgers={"dir": ".", "gate": "L.md"}),
+            "successor_at_context_tokens must be": dict(successor_at_context_tokens="250k"),
         }
+        for bad in (0, -1, 2.5, True, "250000"):
+            with self.subTest(successor_at_context_tokens=bad):
+                self.assertTrue(any("successor_at_context_tokens" in p
+                                    for p in self.problems(successor_at_context_tokens=bad)))
         for expected, extra in cases.items():
             with self.subTest(expected):
                 self.assertTrue(any(expected in p for p in self.problems(**extra)), self.problems(**extra))
@@ -186,6 +191,19 @@ class ConfigValidationTests(unittest.TestCase):
                 self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
                 self.assertIn("bad config", p.stderr)
                 self.assertNotIn("Traceback", p.stderr)
+            finally:
+                repo.close()
+
+    def test_the_hand_off_threshold_is_reported(self):
+        """Cost rule R2: the report carries the threshold in use, the default when the config has none."""
+        for extra, expected in (({}, 250_000), (dict(successor_at_context_tokens=180_000), 180_000)):
+            repo = Repo(extra)
+            try:
+                p = repo.cli("--json", "--no-gate")
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(json.loads(p.stdout)["successor_at_context_tokens"], expected)
+                h = repo.cli("--no-gate")
+                self.assertIn(f"hand off past: {expected:,} tokens", h.stdout)
             finally:
                 repo.close()
 
@@ -222,6 +240,12 @@ class ProcessMatchTests(unittest.TestCase):
             "python3 /usr/local/bin/pytest -q": "pytest",
             "node /p/node_modules/vitest/vitest.mjs run": "vitest",
             "node /p/node_modules/jest/bin/jest.js --ci": "jest",
+            # an option's value before the program (review finding 4, rechecked 11/23/2026)
+            "python3 -W ignore -m pytest": "pytest",
+            "python3 -X dev -m unittest": "unittest",
+            "uv run --with coverage pytest": "pytest",
+            "node --require ts-node/register /p/node_modules/jest/bin/jest.js": "jest",
+            "npx --yes jest": "jest",
         }
         for cmd, expected in cases.items():
             with self.subTest(cmd):
@@ -233,7 +257,8 @@ class ProcessMatchTests(unittest.TestCase):
 
     def test_arguments_are_not_programs(self):
         for cmd in ("grep pytest notes.md", "vim pytest.ini", "python3 analyze.py --runner pytest",
-                    "python3 -c print(1)", "less jest.config.js", "node server.js", "python3 build.py"):
+                    "python3 -c print(1)", "less jest.config.js", "node server.js", "python3 build.py",
+                    "npx some-tool jest", "node --inspect server.js", "python3 -u analyze.py pytest"):
             with self.subTest(cmd):
                 self.assertIsNone(self.match(cmd))
 
@@ -367,6 +392,7 @@ class ExampleConfigDefaultsTests(unittest.TestCase):
         self.assertEqual(ex["processes"]["execs"], si.DEFAULT_EXECS)
         self.assertEqual(ex["area_depth2"], si.DEFAULT_AREA_DEPTH2)
         self.assertEqual(ex["untracked_noise_regex"], si.DEFAULT_NOISE)
+        self.assertEqual(ex["successor_at_context_tokens"], si.DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS)
 
 
 class MentionTests(unittest.TestCase):

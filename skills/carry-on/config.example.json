@@ -9,6 +9,7 @@
   "human_name": "Sam",
   "reviewer_names": [],
   "session_title_pattern": "MyApp {number}{letter}",
+  "successor_at_context_tokens": 250000,
 
   "plan_glob": "~/notes/myapp/plans/*-plan-*.md",
   "continuation_file": "~/notes/myapp/CONTINUATION.md",

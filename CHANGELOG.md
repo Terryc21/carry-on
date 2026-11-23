@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- carry-on: a required **Dead ends** section in every handoff block: each approach tried and dropped,
+  what ruled it out, and what would reopen it, or "None this session". Before, a block carried
+  conclusions only, so a successor could retry a path its predecessor had already closed, most of
+  all when a long hunt handed off mid-item.
+- carry-on: hand off past `successor_at_context_tokens` (config; default 250,000, the orchestrator's
+  key and default), at the next item boundary (cost rule R2). The skill measures this session with
+  `get_usage` and writes its context size and the week's "all models" use and reset (R9) in the
+  block's new measured line; the script validates the key and prints the value in use. A ready
+  review round whose item's target release moved is named with both targets and offered for holding
+  or retiring (R5); the skill never retires a round itself. Before, a session could run to 500,000
+  tokens or more with nothing suggesting a handoff, and a round could sit ready for an item already
+  moved to a later release.
+- carry-on: the RUNNING list finds a test run whose launcher option takes a value before the
+  program: `python3 -W ignore -m pytest`, `uv run --with coverage pytest`,
+  `node --require ts-node/register …/jest.js`. Before, the option's value was taken for the program
+  and the run was missed (review finding 4, rechecked 11/23/2026).
+- carry-on: check (c) says how a new file counts as saved: the recipe's two counts match, or it sits
+  under a folder the "left out" line names.
+
 - orchestrator: a README of its own (`skills/orchestrator/README.md`), linked from the main README's new
   "Also in this repository" section.
 - orchestrator: the shared Never list now matches how approvals work. Commit, push or merge, a

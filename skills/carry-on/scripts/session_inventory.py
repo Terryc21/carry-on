@@ -70,6 +70,8 @@ DEFAULT_NOISE = r"(^|/)(build|DerivedData|\.build|node_modules|\.claude|dist|\.v
 DEFAULT_EXECS = ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", "pytest", "unittest", "jest", "vitest",
                  "gradle", "cargo"]
 DEFAULT_AREA_DEPTH2 = ["Sources", "Tests", "src", "lib", "tests", "app", "packages"]
+# Hand off past this much context (cost rule R2, adopted 11/20/2026); the orchestrator uses the same key.
+DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS = 250_000
 # A launched script's file extension, dropped before matching: `node …/vitest/vitest.mjs` is vitest.
 SCRIPT_EXT_RE = re.compile(r"\.(m?js|cjs|py|rb)$")
 SHELLS = {"zsh", "bash", "sh", "-zsh", "-bash", "fish"}
@@ -137,6 +139,9 @@ def config_problems(d):
         v = (d.get("processes") or {}).get(k)
         if v is not None and not _is_str_list(v):
             p.append(f"processes.{k} must be a list of strings")
+    t = d.get("successor_at_context_tokens")
+    if t is not None and (isinstance(t, bool) or not isinstance(t, int) or t <= 0):
+        p.append("successor_at_context_tokens must be a whole number of tokens above 0")
     if d.get("coverage_sources") is not None and not isinstance(d["coverage_sources"], dict):
         p.append("coverage_sources must be an object of {label: path}")
     return [x for x in p if x]
@@ -406,20 +411,29 @@ def git_section(git):
 
 # ---------------------------------------------------------------- processes
 
-def launched_program(words):
+def launched_program(words, execs=()):
     """For a launcher's argument words (after the launcher itself): the program it runs, or None.
     `-m pytest` -> pytest; `run pytest`, `x jest`, `jest --watch` -> pytest / jest; `/path/to/pytest` -> pytest.
-    Options are skipped; an option's own value (`-c conf`) may be taken for the program, which can only
-    produce a name that is then checked against `execs`."""
-    i = 0
+    Options are skipped. A word right after an option is that option's value, and skipped too, when it
+    is neither a program in `execs` nor a script file: `-W ignore -m pytest`, `uv run --with cov pytest`,
+    `node --require ts-node/register …/jest.js`. Any other word is the program, so a plain argument
+    (`npx some-tool jest`) is never taken for one."""
+    i, after_option = 0, False
     while i < len(words):
         w = words[i]
         if w == "-m":
             return words[i + 1] if i + 1 < len(words) else None
         if w.startswith("-") or w in LAUNCHER_VERBS or "=" in w:
+            after_option = w.startswith("-") and "=" not in w
             i += 1
             continue
-        return SCRIPT_EXT_RE.sub("", os.path.basename(w))
+        base = os.path.basename(w)
+        name = SCRIPT_EXT_RE.sub("", base)
+        if after_option and name not in execs and name == base:
+            after_option = False
+            i += 1
+            continue
+        return name
     return None
 
 
@@ -434,7 +448,7 @@ def process_match(cmd, execs, scripts):
     if exe in execs:
         return exe
     if LAUNCHER_RE.match(exe):
-        prog = launched_program(words[1:])
+        prog = launched_program(words[1:], execs)
         if prog in execs:
             return prog
     return next((s for s in scripts if s in cmd), None)
@@ -779,6 +793,8 @@ def human(r, git):
     L.append(f"  config: {r['config']}")
     for rule in r["project_rules"]:
         L.append(f"  rule: {rule}")
+    L.append(f"  hand off past: {r['successor_at_context_tokens']:,} tokens of context "
+             f"(successor_at_context_tokens; measure this session with get_usage)")
     L.append("")
     L.append(f"GIT  {g['main']} HEAD {g['head']}")
     L.append(f"  {g['main']} vs remote (cached refs): {n_or_unknown(g['main_unpushed_cached'])} unpushed, {n_or_unknown(g['main_behind_cached'])} behind"
@@ -970,6 +986,8 @@ def main(argv=None):
         "project": cfg.get("project", default=git.root.name),
         "config": str(cfg.path),
         "project_rules": cfg.get("project_rules", default=[]),
+        "successor_at_context_tokens": cfg.get("successor_at_context_tokens",
+                                               default=DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS),
         "measured_at": dt.datetime.now().isoformat(timespec="seconds"),
         "git": gitinfo,
         "processes": processes(cfg),
