@@ -9,8 +9,10 @@
   "human_name": "Sam",
   "reviewer_names": [],
   "session_title_pattern": "MyApp {number}{letter}",
-  "successor_at_context_tokens": 250000,
-  "successor_hard_ceiling_tokens": 400000,
+  "successor_after_takeover_tokens": 250000,
+  "successor_hard_ceiling_tokens": 650000,
+  "coordinator_successor_after_takeover_tokens": 500000,
+  "coordinator_successor_hard_ceiling_tokens": 850000,
 
   "plan_glob": "~/notes/myapp/plans/*-plan-*.md",
   "continuation_file": "~/notes/myapp/CONTINUATION.md",

@@ -44,7 +44,7 @@ so where it appears:
 
 | Step | In the desktop app | Elsewhere |
 |---|---|---|
-| 1: this session's context size and the week's plan use | `get_usage` | Not measured; the block's measured line says so |
+| 1: this session's baseline, context size and the week's plan use | `get_usage` | Not measured; the block's measured line says so |
 | 6: find the latest session title | `list_sessions` | The newest continuation block's `Next session:`, named as the source and marked unconfirmed (the file can lag) |
 | 6: start the next session | A card the user starts with one click | The brief goes in step 7's question; the user starts the session |
 | 6: detach it, mark this session's title | `detach_session`, `set_session_title` | Skip |
@@ -55,25 +55,55 @@ so where it appears:
 When a step's tool is missing, skip that step, say so in step 7's report, and go on. Never stop a
 handoff for want of a desktop-only tool.
 
-## When to hand off: at a token count, at an item boundary
+## When to hand off: work since the takeover, or the hard ceiling
 
-Hand off once this session's context passes `successor_at_context_tokens` (config; 250,000 tokens if
-unset; the script's report prints the value in use). Do it at the next item boundary, when the
-current item is finished or carried, never mid-item: step 0 still decides. Whenever carry-on runs, and
-whenever a session asks whether it should hand off, measure (step 1) and say in one line which side
-of the line the session is on; past it, recommend handing off at the next boundary. *Why:* every call
-re-reads the whole context, so each reply costs more as a session grows; from 11/15 to 11/18/2026,
-57% of input tokens were re-read by sessions already past 400,000 (cost rule R2, adopted 11/20/2026).
+**The baseline.** A session's baseline is its first `get_usage` context reading taken after it has
+read everything its brief or continuation block tells it to read first, and before its first action
+that changes anything (an edit, a build, a ledger write, a message to another session). Take it then,
+once, and record it where the session's successor will find it: a plain session in one line of its
+reply (so the transcript holds it) until its handoff block's measured line (step 4) carries it; a
+side session in its READY note;
+an orchestrator coordinator in its run-state file. A session with nothing to read first takes it at
+its start. A session that never recorded one counts its baseline as 0 and says so: never estimate one.
 
-**The hard ceiling.** Past `successor_hard_ceiling_tokens` (config; 400,000 tokens if unset), stop
-waiting for an item boundary: finish the current step, reach a still point (step 0), and hand off
-mid-item. Start nothing new meanwhile. The block's header sentence says "handoff: context", its
-Carried list names the item as unfinished with the step reached and the next one, and its Dead ends
-section carries what this session ruled out, which is what a mid-item handoff would otherwise lose.
-*Why:* a long hunt may never reach an item boundary, and the 250,000 line waits for one; the same
-measurement put most of the re-read cost above 400,000.
+**The limits.** Two per role, in the config; the script's report prints the values in use:
 
-The orchestrator hands its side sessions and itself off at the same two keys and defaults.
+| Role | Hand off at an item boundary past | Hand off mid-item past (absolute) |
+|---|---|---|
+| A plain or side session | baseline + `successor_after_takeover_tokens` (250,000 if unset) | `successor_hard_ceiling_tokens` (650,000 if unset) |
+| An orchestrator coordinator | baseline + `coordinator_successor_after_takeover_tokens` (500,000 if unset) | `coordinator_successor_hard_ceiling_tokens` (850,000 if unset) |
+
+Whichever comes first decides: a heavy takeover can never push a session past its hard ceiling. Pass
+the baseline to the script (`--takeover-baseline <tokens>`, with `--context <tokens>` and, for a
+coordinator, `--coordinator`) and its report computes the point and says which side of it the session
+is on. Whenever carry-on runs, and whenever a session asks whether it should hand off, measure
+(step 1) and say in one line where the session stands: baseline, work since baseline, total, and the
+point it hands off at.
+
+**Past the item-boundary point,** hand off at the next item boundary, when the current item is
+finished or carried, never mid-item: step 0 still decides.
+
+**Past the hard ceiling,** stop waiting for an item boundary: finish the current step, reach a still
+point (step 0), and hand off mid-item. Start nothing new meanwhile. The block's header sentence says
+"handoff: context", its Carried list names the item as unfinished with the step reached and the next
+one, and its Dead ends section carries what this session ruled out, which is what a mid-item handoff
+would otherwise lose.
+
+*Why the baseline:* a session's opening reads are not its work. Fresh coordinators measured 183,847
+to 208,249 tokens just after taking over (11/23-25/2026), so a 250,000 line counted from zero left
+them 40,000 to 65,000 tokens of real work, and one review round needed seven sessions (the user's
+decision, 11/25/2026). *Why the hard ceiling stays absolute:* every call re-reads the whole context,
+so each reply costs more as a session grows; from 11/15 to 11/18/2026, 57% of input tokens were
+re-read by sessions already past 400,000 (cost rule R2, adopted 11/20/2026). The coordinator ceiling
+of 850,000 leaves room to write the handoff before auto-compaction at 97% of a 1,000,000-token window.
+Whether quality drops in very long sessions is uncertain (one instance past 400,000, 11/2026).
+
+**An older config** that still has `successor_at_context_tokens` keeps working: its value is read as
+`successor_after_takeover_tokens` (now counted from the baseline), and the report says so in a "!"
+line; rename the key. When both are set, the new key wins and the old one is ignored. The
+coordinator keys never fall back to the worker keys.
+
+The orchestrator hands its side sessions and itself off at the same keys and defaults.
 
 ---
 
@@ -137,9 +167,12 @@ Its last line lists what it cannot measure. Carry that line into the report: sil
 
 Then measure this session (desktop app; a deferred tool, so load it first): `get_usage` with
 `session_id: "self"`. Note `context.tokensUsed`, and the plan window "Weekly · all models": its
-`percentUsed` and `resetsAt`. All three go in the block's measured line (step 4), and the token count
-decides the recommendation above. When the tool is missing or a figure reads `unavailable`, write
-"not measured" for it; never estimate one (cost rules R2 and R9, adopted 11/20/2026).
+`percentUsed` and `resetsAt`. With this session's baseline ("When to hand off"), rerun the script
+with `--takeover-baseline <baseline> --context <tokensUsed>` (and `--coordinator` in a coordinator)
+for the hand-off point. Baseline, work since baseline, total, the hand-off point and the weekly figures
+go in the block's measured line (step 4), and they decide the recommendation above. When the tool is
+missing or a figure reads `unavailable`, write "not measured" for it; never estimate one (cost rules
+R2 and R9, adopted 11/20/2026).
 
 ## Step 2. Attribute every open item
 
@@ -252,7 +285,7 @@ the file's own format where it differs):
 
 *Supersedes, for <lane>, the <date> "<previous session>" block's <section>. Everything else in that block stands.*
 
-*Measured <time>: this session's context <N> tokens (hand off past <successor_at_context_tokens> at an item boundary, <successor_hard_ceiling_tokens> mid-item); weekly "all models" <P>% used, resets <MM/DD HH:MM>.*
+*Measured <time>: baseline <B> tokens (taken <time>, after the takeover reads), work since baseline <W>, total <N> (hand off at an item boundary past <B + after-takeover figure>, mid-item past <hard ceiling>, whichever comes first); weekly "all models" <P>% used, resets <MM/DD HH:MM>.*
 
 ### Verify first (measure; don't trust)
 ```bash
@@ -354,7 +387,9 @@ proposal.
 **Offer to start it, every time.** The handoff ends by offering the next session as something the
 user can start with one click, not as a name they must remember to act on. Write its brief from the
 continuation block (where to start, the verify-first commands, what is waiting on the user, what done
-looks like) and put it to the user in step 7's question (after the commit choice, when there is
+looks like, and one line: "After these reads and before your first change, take your baseline with
+`get_usage` and record it; you hand off at baseline + <after-takeover figure> or <hard ceiling>,
+whichever comes first") and put it to the user in step 7's question (after the commit choice, when there is
 one), or, where the host has
 a way to propose a session (in Claude Code's desktop app: `start_session` with
 `initiation: "own_initiative"`, which shows a card the user starts), as that card. Starting it is the

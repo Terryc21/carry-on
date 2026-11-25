@@ -169,24 +169,32 @@ class ConfigValidationTests(unittest.TestCase):
             "reviews.status_command must be": dict(reviews={"status_command": "tool status"}),
             "processes.execs must be": dict(processes={"execs": "pytest"}),
             "ledgers.gate must be": dict(ledgers={"dir": ".", "gate": "L.md"}),
-            "successor_at_context_tokens must be": dict(successor_at_context_tokens="250k"),
+            "successor_after_takeover_tokens must be": dict(successor_after_takeover_tokens="250k"),
         }
         for expected, extra in cases.items():
             with self.subTest(expected):
                 self.assertTrue(any(expected in p for p in self.problems(**extra)), self.problems(**extra))
-        for key in ("successor_at_context_tokens", "successor_hard_ceiling_tokens"):
+        for key in ("successor_at_context_tokens", "successor_after_takeover_tokens", "successor_hard_ceiling_tokens",
+                    "coordinator_successor_after_takeover_tokens", "coordinator_successor_hard_ceiling_tokens"):
             for bad in (0, -1, 2.5, True, "250000"):
                 with self.subTest(key=key, value=bad):
                     self.assertTrue(any(f"{key} must be a whole number" in p for p in self.problems(**{key: bad})))
 
-    def test_the_hard_ceiling_must_be_above_the_threshold(self):
-        """A ceiling at or below the threshold would make every handoff a mid-item one."""
-        for extra in (dict(successor_hard_ceiling_tokens=250_000),
-                      dict(successor_at_context_tokens=500_000),
-                      dict(successor_at_context_tokens=300_000, successor_hard_ceiling_tokens=200_000)):
+    def test_the_hard_ceiling_must_be_above_the_after_takeover_figure(self):
+        """A ceiling at or below the after-takeover figure would make every handoff a mid-item one."""
+        for extra, soft_key in (
+                (dict(successor_hard_ceiling_tokens=250_000), "successor_after_takeover_tokens"),
+                (dict(successor_after_takeover_tokens=700_000), "successor_after_takeover_tokens"),
+                (dict(successor_at_context_tokens=700_000), "successor_at_context_tokens"),  # deprecated key
+                (dict(coordinator_successor_hard_ceiling_tokens=500_000), "coordinator_successor_after_takeover_tokens"),
+                (dict(coordinator_successor_after_takeover_tokens=900_000),
+                 "coordinator_successor_after_takeover_tokens")):
             with self.subTest(**extra):
-                self.assertTrue(any("must be above successor_at_context_tokens" in p for p in self.problems(**extra)))
-        self.assertEqual(self.problems(successor_at_context_tokens=300_000, successor_hard_ceiling_tokens=500_000), [])
+                self.assertTrue(any(f"must be above {soft_key}" in p for p in self.problems(**extra)),
+                                self.problems(**extra))
+        self.assertEqual(self.problems(successor_after_takeover_tokens=300_000, successor_hard_ceiling_tokens=500_000), [])
+        # The old pair a project may still have (250,000 / 400,000) stays valid.
+        self.assertEqual(self.problems(successor_at_context_tokens=250_000, successor_hard_ceiling_tokens=400_000), [])
 
     def test_missing_git_root(self):
         self.assertIn('config needs "git_root"', si.config_problems({}))
@@ -203,22 +211,80 @@ class ConfigValidationTests(unittest.TestCase):
             finally:
                 repo.close()
 
-    def test_the_hand_off_threshold_is_reported(self):
-        """Cost rule R2: the report carries both lines in use, the defaults when the config has none."""
-        for extra, at, ceiling in (({}, 250_000, 400_000),
-                                   (dict(successor_at_context_tokens=180_000, successor_hard_ceiling_tokens=300_000),
-                                    180_000, 300_000)):
+    def test_the_hand_off_limits_are_reported(self):
+        """Cost rule R2 as revised 11/25/2026: both roles' limits in use, the defaults when the config has none."""
+        for extra, worker, coordinator in (
+                ({}, (250_000, 650_000), (500_000, 850_000)),
+                (dict(successor_after_takeover_tokens=180_000, successor_hard_ceiling_tokens=300_000,
+                      coordinator_successor_after_takeover_tokens=400_000,
+                      coordinator_successor_hard_ceiling_tokens=700_000), (180_000, 300_000), (400_000, 700_000))):
             repo = Repo(extra)
             try:
                 p = repo.cli("--json", "--no-gate")
                 self.assertEqual(p.returncode, 0, p.stderr)
-                r = json.loads(p.stdout)
-                self.assertEqual((r["successor_at_context_tokens"], r["successor_hard_ceiling_tokens"]), (at, ceiling))
-                h = repo.cli("--no-gate")
-                self.assertIn(f"hand off past: {at:,} tokens of context at an item boundary, {ceiling:,} mid-item",
-                              h.stdout)
+                lim = json.loads(p.stdout)["handoff"]["limits"]
+                for role, (soft, hard) in (("worker", worker), ("coordinator", coordinator)):
+                    self.assertEqual((lim[role]["after_takeover"], lim[role]["hard_ceiling"]), (soft, hard))
+                h = repo.cli("--no-gate").stdout
+                self.assertIn(f"hand off (side or plain session): at an item boundary past baseline + {worker[0]:,} "
+                              f"tokens, mid-item past {worker[1]:,} total, whichever comes first", h)
+                self.assertIn(f"hand off (coordinator): at an item boundary past baseline + {coordinator[0]:,} "
+                              f"tokens, mid-item past {coordinator[1]:,} total", h)
+                self.assertIn("baseline not given", h)
             finally:
                 repo.close()
+
+    def test_the_deprecated_key_is_read_as_the_after_takeover_figure(self):
+        """An existing config keeps its number; the report says how it is now read and how to rename it."""
+        repo = Repo(dict(successor_at_context_tokens=200_000, successor_hard_ceiling_tokens=400_000))
+        try:
+            h = json.loads(repo.cli("--json", "--no-gate").stdout)["handoff"]
+            self.assertEqual(h["limits"]["worker"]["after_takeover"], 200_000)
+            self.assertEqual(h["limits"]["worker"]["after_takeover_key"], "successor_at_context_tokens")
+            self.assertEqual(h["limits"]["coordinator"]["after_takeover"], 500_000)  # never falls back to worker keys
+            self.assertTrue(any("is deprecated" in n and "successor_after_takeover_tokens" in n for n in h["notes"]))
+            self.assertIn("! successor_at_context_tokens is deprecated", repo.cli("--no-gate").stdout)
+        finally:
+            repo.close()
+        limits, notes = si.handoff_limits(dict(successor_at_context_tokens=200_000, successor_after_takeover_tokens=300_000))
+        self.assertEqual(limits["worker"]["after_takeover"], 300_000)  # the new key wins
+        self.assertTrue(any("ignored" in n for n in notes))
+        self.assertEqual(si.handoff_limits({})[1], [])
+
+    def test_the_hand_off_point_is_whichever_comes_first(self):
+        """Rule 4: baseline + after-takeover figure, capped by the absolute hard ceiling."""
+        worker = dict(after_takeover=250_000, hard_ceiling=650_000)
+        p = si.handoff_point(worker, baseline=185_690)
+        self.assertEqual((p["hand_off_at"], p["capped_by_ceiling"]), (435_690, False))
+        p = si.handoff_point(worker, baseline=450_000)  # a heavy takeover never pushes past the ceiling
+        self.assertEqual((p["hand_off_at"], p["capped_by_ceiling"]), (650_000, True))
+        p = si.handoff_point(worker, baseline=185_690, context=300_000)
+        self.assertEqual((p["work_since_baseline"], p["past_hand_off_point"], p["past_hard_ceiling"]),
+                         (114_310, False, False))
+        p = si.handoff_point(worker, baseline=185_690, context=435_690)
+        self.assertEqual((p["past_hand_off_point"], p["past_hard_ceiling"]), (True, False))
+        p = si.handoff_point(worker, context=660_000)  # no baseline: no point computed, never estimated
+        self.assertEqual((p["hand_off_at"], p["past_hand_off_point"], p["past_hard_ceiling"]), (None, None, True))
+        coordinator = dict(after_takeover=500_000, hard_ceiling=850_000)
+        self.assertEqual(si.handoff_point(coordinator, baseline=208_249)["hand_off_at"], 708_249)
+        self.assertEqual(si.handoff_point(coordinator, baseline=400_000)["hand_off_at"], 850_000)
+
+    def test_the_cli_computes_this_sessions_point(self):
+        repo = Repo()
+        try:
+            h = repo.cli("--no-gate", "--takeover-baseline", "171520", "--context", "200000").stdout
+            self.assertIn("this session (worker): baseline 171,520; hand off at an item boundary past 421,520 "
+                          "(baseline + 250,000), mid-item past 650,000", h)
+            self.assertIn("context now: 200,000 total, 28,480 since baseline; below the hand-off point", h)
+            h = repo.cli("--no-gate", "--coordinator", "--takeover-baseline", "400000", "--context", "860000").stdout
+            self.assertIn("this session (coordinator): baseline 400,000; hand off mid-item at 850,000", h)
+            self.assertIn("PAST THE HARD CEILING", h)
+            r = json.loads(repo.cli("--json", "--no-gate", "--takeover-baseline", "100000").stdout)["handoff"]
+            self.assertEqual((r["role"], r["this_session"]["hand_off_at"]), ("worker", 350_000))
+            bad = repo.cli("--no-gate", "--context", "-5")
+            self.assertEqual(bad.returncode, 2)
+        finally:
+            repo.close()
 
     def test_a_valid_extra_gate_check_runs(self):
         repo = Repo(dict(extra_gate_checks=[{"name": "v", "command": ["echo", "v=1"], "value_regex": r"v=(\d)",
@@ -405,8 +471,9 @@ class ExampleConfigDefaultsTests(unittest.TestCase):
         self.assertEqual(ex["processes"]["execs"], si.DEFAULT_EXECS)
         self.assertEqual(ex["area_depth2"], si.DEFAULT_AREA_DEPTH2)
         self.assertEqual(ex["untracked_noise_regex"], si.DEFAULT_NOISE)
-        self.assertEqual(ex["successor_at_context_tokens"], si.DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS)
-        self.assertEqual(ex["successor_hard_ceiling_tokens"], si.DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS)
+        for key, default, *_ in si.HANDOFF_KEYS:
+            self.assertEqual(ex[key], default, key)
+        self.assertNotIn("successor_at_context_tokens", ex)  # the deprecated key is not shown to new users
 
 
 class MentionTests(unittest.TestCase):

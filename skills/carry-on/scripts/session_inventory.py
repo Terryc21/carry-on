@@ -70,10 +70,27 @@ DEFAULT_NOISE = r"(^|/)(build|DerivedData|\.build|node_modules|\.claude|dist|\.v
 DEFAULT_EXECS = ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", "pytest", "unittest", "jest", "vitest",
                  "gradle", "cargo"]
 DEFAULT_AREA_DEPTH2 = ["Sources", "Tests", "src", "lib", "tests", "app", "packages"]
-# Hand off past this much context (cost rule R2, adopted 11/20/2026); the orchestrator uses the same key.
-DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS = 250_000
-# Past this, hand off mid-item at the next still point instead of waiting for an item boundary.
-DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS = 400_000
+# Hand-off limits (cost rule R2, adopted 11/20/2026; measured from a takeover baseline since 11/25/2026).
+# A session's baseline is its first get_usage reading after it has read what its brief or continuation
+# says to read first. It hands off at an item boundary once its work since then passes the
+# "after takeover" figure, and mid-item past the absolute hard ceiling, whichever comes first. The
+# orchestrator uses the same keys and defaults.
+DEFAULT_SUCCESSOR_AFTER_TAKEOVER_TOKENS = 250_000
+DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS = 650_000
+DEFAULT_COORDINATOR_AFTER_TAKEOVER_TOKENS = 500_000
+DEFAULT_COORDINATOR_HARD_CEILING_TOKENS = 850_000
+# Before 11/25/2026 the soft limit was an absolute context size under this key. It is still read, as
+# the "after takeover" figure, when the new key is absent.
+DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS = "successor_at_context_tokens"
+HANDOFF_KEYS = (
+    # (key, default, role, kind)
+    ("successor_after_takeover_tokens", DEFAULT_SUCCESSOR_AFTER_TAKEOVER_TOKENS, "worker", "after_takeover"),
+    ("successor_hard_ceiling_tokens", DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS, "worker", "hard_ceiling"),
+    ("coordinator_successor_after_takeover_tokens", DEFAULT_COORDINATOR_AFTER_TAKEOVER_TOKENS, "coordinator",
+     "after_takeover"),
+    ("coordinator_successor_hard_ceiling_tokens", DEFAULT_COORDINATOR_HARD_CEILING_TOKENS, "coordinator",
+     "hard_ceiling"),
+)
 # A launched script's file extension, dropped before matching: `node …/vitest/vitest.mjs` is vitest.
 SCRIPT_EXT_RE = re.compile(r"\.(m?js|cjs|py|rb)$")
 SHELLS = {"zsh", "bash", "sh", "-zsh", "-bash", "fish"}
@@ -96,6 +113,58 @@ def _regex_problem(key, pattern, min_groups=0):
     if rx.groups < min_groups:
         return f"{key} needs a capture group: the value compared is group 1"
     return None
+
+
+def _is_token_count(v):
+    return v is None or (isinstance(v, int) and not isinstance(v, bool) and v > 0)
+
+
+def handoff_limits(d):
+    """({"worker": {...}, "coordinator": {...}}, notes). Each role's after-takeover figure and absolute
+    hard ceiling in use, and the key each came from. The deprecated `successor_at_context_tokens` is
+    read as the worker's after-takeover figure when `successor_after_takeover_tokens` is absent, with a
+    note; the coordinator keys never fall back to the worker keys (their defaults are larger)."""
+    limits = {"worker": {}, "coordinator": {}}
+    notes = []
+    for key, default, role, kind in HANDOFF_KEYS:
+        value, source = d.get(key), key
+        if value is None and key == "successor_after_takeover_tokens" \
+                and d.get(DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS) is not None:
+            value, source = d[DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS], DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS
+            notes.append(f"{DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS} is deprecated: its {value:,} is now read as "
+                         f"successor_after_takeover_tokens, counted from the session's takeover baseline "
+                         f"instead of from zero. Rename the key to keep this value.")
+        limits[role][kind] = default if value is None else value
+        limits[role][f"{kind}_key"] = source if value is not None else f"{key} (default)"
+    if d.get(DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS) is not None and d.get("successor_after_takeover_tokens") is not None:
+        notes.append(f"{DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS} is deprecated and ignored: "
+                     f"successor_after_takeover_tokens is set. Remove the old key.")
+    return limits, notes
+
+
+def handoff_point(limit, baseline=None, context=None):
+    """Where a session hands off, by cost rule R2 as revised 11/25/2026: at an item boundary once its
+    context reaches baseline + after_takeover, mid-item at the hard ceiling, whichever comes first.
+    Without a baseline the point is not computed (never estimated). With a context reading too, says
+    which side of each line the session is on."""
+    out = {"baseline": baseline, "context": context, "hand_off_at": None, "capped_by_ceiling": None,
+           "work_since_baseline": None, "past_hand_off_point": None, "past_hard_ceiling": None}
+    if baseline is not None:
+        soft = baseline + limit["after_takeover"]
+        out["hand_off_at"] = min(soft, limit["hard_ceiling"])
+        out["capped_by_ceiling"] = soft >= limit["hard_ceiling"]
+    if context is not None:
+        out["past_hard_ceiling"] = context >= limit["hard_ceiling"]
+        if baseline is not None:
+            out["work_since_baseline"] = context - baseline
+            out["past_hand_off_point"] = context >= out["hand_off_at"]
+    return out
+
+
+def handoff_section(d, role, baseline=None, context=None):
+    limits, notes = handoff_limits(d)
+    return {"role": role, "limits": limits, "notes": notes,
+            "this_session": handoff_point(limits[role], baseline, context)}
 
 
 def config_problems(d):
@@ -141,17 +210,17 @@ def config_problems(d):
         v = (d.get("processes") or {}).get(k)
         if v is not None and not _is_str_list(v):
             p.append(f"processes.{k} must be a list of strings")
-    valid = {}
-    for k, default in (("successor_at_context_tokens", DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS),
-                       ("successor_hard_ceiling_tokens", DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS)):
-        t = d.get(k)
-        if t is not None and (isinstance(t, bool) or not isinstance(t, int) or t <= 0):
-            p.append(f"{k} must be a whole number of tokens above 0")
-        else:
-            valid[k] = default if t is None else t
-    if len(valid) == 2 and valid["successor_hard_ceiling_tokens"] <= valid["successor_at_context_tokens"]:
-        p.append(f"successor_hard_ceiling_tokens ({valid['successor_hard_ceiling_tokens']:,}) must be above "
-                 f"successor_at_context_tokens ({valid['successor_at_context_tokens']:,})")
+    bad_counts = [k for k in [DEPRECATED_SUCCESSOR_AT_CONTEXT_TOKENS] + [k for k, *_ in HANDOFF_KEYS]
+                  if d.get(k) is not None and not _is_token_count(d.get(k))]
+    p.extend(f"{k} must be a whole number of tokens above 0" for k in bad_counts)
+    if not bad_counts:
+        limits, _ = handoff_limits(d)
+        for role in ("worker", "coordinator"):
+            lim = limits[role]
+            if lim["hard_ceiling"] <= lim["after_takeover"]:
+                p.append(f"{lim['hard_ceiling_key']} ({lim['hard_ceiling']:,}) must be above "
+                         f"{lim['after_takeover_key']} ({lim['after_takeover']:,}): a session hands off at "
+                         f"whichever comes first, so the ceiling would make every handoff a mid-item one")
     if d.get("coverage_sources") is not None and not isinstance(d["coverage_sources"], dict):
         p.append("coverage_sources must be an object of {label: path}")
     return [x for x in p if x]
@@ -796,6 +865,36 @@ def split_branches(branches_):
             [b for b in branches_ if b["ahead_of_main"] == 0])
 
 
+def handoff_lines(h):
+    """The report's hand-off lines: both roles' limits, then this session's point when a baseline was given."""
+    L = []
+    for role in ("worker", "coordinator"):
+        lim = h["limits"][role]
+        who = "side or plain session" if role == "worker" else "coordinator"
+        L.append(f"  hand off ({who}): at an item boundary past baseline + {lim['after_takeover']:,} tokens, "
+                 f"mid-item past {lim['hard_ceiling']:,} total, whichever comes first "
+                 f"({lim['after_takeover_key']}; {lim['hard_ceiling_key']})")
+    p, lim = h["this_session"], h["limits"][h["role"]]
+    if p["baseline"] is None:
+        L.append("  this session: baseline not given (pass --takeover-baseline <tokens>: the first get_usage "
+                 "reading after the takeover reads, before the first change); hand-off point not computed")
+    else:
+        L.append(f"  this session ({h['role']}): baseline {p['baseline']:,}; "
+                 + (f"hand off mid-item at {p['hand_off_at']:,}, the hard ceiling, which comes before "
+                    f"baseline + {lim['after_takeover']:,}" if p["capped_by_ceiling"] else
+                    f"hand off at an item boundary past {p['hand_off_at']:,} (baseline + "
+                    f"{lim['after_takeover']:,}), mid-item past {lim['hard_ceiling']:,}"))
+    if p["context"] is not None:
+        state = ("PAST THE HARD CEILING: finish the current step and hand off mid-item" if p["past_hard_ceiling"]
+                 else "past the hand-off point: hand off at the next item boundary" if p["past_hand_off_point"]
+                 else "below the hand-off point" if p["past_hand_off_point"] is False
+                 else "below the hard ceiling (no baseline, so the hand-off point is unknown)")
+        work = "" if p["work_since_baseline"] is None else f", {p['work_since_baseline']:,} since baseline"
+        L.append(f"  context now: {p['context']:,} total{work}; {state}")
+    L.extend(f"  ! {n}" for n in h["notes"])
+    return L
+
+
 def human(r, git):
     L = []
     g = r["git"]
@@ -803,9 +902,7 @@ def human(r, git):
     L.append(f"  config: {r['config']}")
     for rule in r["project_rules"]:
         L.append(f"  rule: {rule}")
-    L.append(f"  hand off past: {r['successor_at_context_tokens']:,} tokens of context at an item boundary, "
-             f"{r['successor_hard_ceiling_tokens']:,} mid-item (successor_at_context_tokens, "
-             f"successor_hard_ceiling_tokens; measure this session with get_usage)")
+    L.extend(handoff_lines(r["handoff"]))
     L.append("")
     L.append(f"GIT  {g['main']} HEAD {g['head']}")
     L.append(f"  {g['main']} vs remote (cached refs): {n_or_unknown(g['main_unpushed_cached'])} unpushed, {n_or_unknown(g['main_behind_cached'])} behind"
@@ -971,9 +1068,19 @@ def main(argv=None):
     ap.add_argument("--keep", action="append", default=[], metavar="FOLDER",
                     help="with --untracked-list: save files under FOLDER (relative to the worktree) even if they "
                          "match the noise pattern; repeatable")
+    ap.add_argument("--takeover-baseline", type=int, metavar="TOKENS",
+                    help="this session's baseline: its first get_usage context reading after reading what its "
+                         "brief or continuation said to read first; the report then computes the hand-off point")
+    ap.add_argument("--context", type=int, metavar="TOKENS",
+                    help="this session's context now (get_usage); the report says which side of each line it is on")
+    ap.add_argument("--coordinator", action="store_true",
+                    help="this session coordinates a run (orchestrator): use the coordinator hand-off keys")
     a = ap.parse_args(argv)
     if a.untracked_list and not a.out:
         ap.error("--untracked-list needs --out LIST")
+    for flag, v in (("--takeover-baseline", a.takeover_baseline), ("--context", a.context)):
+        if v is not None and v < 0:
+            ap.error(f"{flag} must be 0 or more tokens")
     path = find_config(a.config)
     if not path or not path.is_file():
         print("carry-on: no config found. Pass --config, set CARRY_ON_CONFIG, or add .carry-on.json "
@@ -997,10 +1104,8 @@ def main(argv=None):
         "project": cfg.get("project", default=git.root.name),
         "config": str(cfg.path),
         "project_rules": cfg.get("project_rules", default=[]),
-        "successor_at_context_tokens": cfg.get("successor_at_context_tokens",
-                                               default=DEFAULT_SUCCESSOR_AT_CONTEXT_TOKENS),
-        "successor_hard_ceiling_tokens": cfg.get("successor_hard_ceiling_tokens",
-                                                 default=DEFAULT_SUCCESSOR_HARD_CEILING_TOKENS),
+        "handoff": handoff_section(cfg.d, "coordinator" if a.coordinator else "worker",
+                                   a.takeover_baseline, a.context),
         "measured_at": dt.datetime.now().isoformat(timespec="seconds"),
         "git": gitinfo,
         "processes": processes(cfg),

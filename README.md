@@ -56,6 +56,47 @@ It never commits, pushes, archives, deletes or discards anything. Those stay que
     path or passage from an earlier one; it looks in the blocks, then the transcript, then a search
     across sessions, archived ones included, without restoring anything.
 
+## When to hand off
+
+Every reply re-reads the whole conversation, so a session costs more per reply the longer it runs.
+carry-on recommends a handoff at a set size, counted so that taking over does not use up the budget.
+
+**The baseline.** A new session first reads what it was handed: the brief, the newest continuation
+block, the files they name. Its baseline is its first context reading (`get_usage`, in Claude Code's
+desktop app) after those reads and before its first change, such as an edit, a build or a message.
+The reading is recorded where the next session will find it, and every handoff block's measured line
+carries it: baseline, work since baseline, and total. A session that never took one counts from 0 and
+says so. It never estimates one.
+
+**Two limits, whichever comes first.**
+
+| Session | Hand off at the next item boundary past | Hand off mid-item past (absolute) |
+|---|---|---|
+| A plain session or a side session | baseline + 250,000 tokens (`successor_after_takeover_tokens`) | 650,000 tokens (`successor_hard_ceiling_tokens`) |
+| An [orchestrator](https://github.com/Terryc21/Orchestrator) coordinator | baseline + 500,000 tokens (`coordinator_successor_after_takeover_tokens`) | 850,000 tokens (`coordinator_successor_hard_ceiling_tokens`) |
+
+The first limit is measured from the baseline, so the work a session does is what counts. The second
+is a fixed total, so a session that took a lot to take over still stops at the same size. Past the
+first, the session finishes the item it is on and then hands off. Past the second, it finishes the
+current step and hands off mid-item: the block says "handoff: context" and records where it stopped
+and what it ruled out. The coordinator's ceiling of 850,000 leaves room to write the handoff before
+the app compacts the conversation at 97% of a 1,000,000-token window.
+
+For example, a session that takes over at 185,000 tokens hands off at an item boundary past 435,000.
+One that takes over at 450,000 hands off at 650,000, because the ceiling comes first.
+
+Pass the readings to the script and its report works out the point:
+
+```bash
+python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --takeover-baseline 185000 --context 300000
+python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --coordinator --takeover-baseline 200000 --context 650000
+```
+
+**Older configs keep working.** Before 11/25/2026 there was one limit, `successor_at_context_tokens`,
+counted from zero. A config that still has it has its value read as `successor_after_takeover_tokens`
+(now counted from the baseline), and the report prints a "!" note asking you to rename the key. If
+both keys are set, the new one wins. The coordinator keys never borrow the plain-session values.
+
 ## Install
 
 ```bash
@@ -85,8 +126,10 @@ names walking up from the current directory. Relative paths resolve against the 
 | `main_branch`, `remote` | no | Default `main`, `origin`. |
 | `agent_name`, `human_name`, `reviewer_names` | no | Names as they appear in your review status file's "Next owner" lines. |
 | `session_title_pattern` | no | For example `"MyApp {number}{letter}"`. |
-| `successor_at_context_tokens` | no | Context size, in tokens, past which the skill recommends handing off at the next item boundary. Default 250,000, the same key and default as the orchestrator's. |
-| `successor_hard_ceiling_tokens` | no | Context size past which the skill recommends handing off mid-item, at the next still point, without waiting for the item to finish. Default 400,000, as in the orchestrator; it must be above `successor_at_context_tokens`. |
+| `successor_after_takeover_tokens` | no | Work, in tokens, a session may do after its takeover baseline before the skill recommends handing off at the next item boundary. The baseline is the session's first context reading after it has read what its brief or handoff note said to read first. Default 250,000, the same key and default as the orchestrator's. |
+| `successor_hard_ceiling_tokens` | no | Total context size past which the skill recommends handing off mid-item, at the next still point, without waiting for the item to finish. Absolute, not counted from the baseline; the session hands off at whichever point comes first. Default 650,000; it must be above `successor_after_takeover_tokens`. |
+| `coordinator_successor_after_takeover_tokens`, `coordinator_successor_hard_ceiling_tokens` | no | The same two limits for an orchestrator coordinator (the script's `--coordinator`). Defaults 500,000 and 850,000. They never fall back to the keys above. |
+| `successor_at_context_tokens` | no | Deprecated (11/25/2026). Still read, as `successor_after_takeover_tokens`, when that key is absent; the report says so. Rename it. |
 | `plan_glob` | no | The newest matching file is "the plan". |
 | `continuation_file`, `continuation_lint` | no | The handoff note file, and a command (list of strings) that lints it. |
 | `safe_copy_dir` | no | Where patches and bundles of uncarried work are saved. |
@@ -108,8 +151,13 @@ The script runs on its own too:
 python3 ~/.claude/skills/carry-on/scripts/session_inventory.py          # summary
 python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --json   # for tools
 python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --no-gate
+python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --takeover-baseline <tokens> --context <tokens> [--coordinator]
 python3 ~/.claude/skills/carry-on/scripts/session_inventory.py --untracked-list <worktree> --out <list> [--keep <folder>]
 ```
+
+`--takeover-baseline` and `--context` take this session's context readings (the first after its
+opening reads, and now); the report then prints the point it hands off at and which side of it the
+session is on.
 
 It always exits 0 once it has a valid config. Exit 2 means no config or a bad one, including a
 mistake in an optional section, which the message names. It is a report, not a gate.

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- carry-on: hand-off limits are counted from a **takeover baseline** (the user's decision, 11/25/2026).
+  A session's baseline is its first `get_usage` reading after it has read what its brief or handoff
+  note says to read first, and before its first change. It hands off at an item boundary past
+  baseline + `successor_after_takeover_tokens` (default 250,000), or mid-item past the absolute
+  `successor_hard_ceiling_tokens` (default now 650,000, was 400,000), whichever comes first. An
+  orchestrator coordinator has its own pair, `coordinator_successor_after_takeover_tokens` (500,000)
+  and `coordinator_successor_hard_ceiling_tokens` (850,000), which never fall back to the worker keys.
+  The block's measured line now carries baseline, work since baseline, total and the hand-off point,
+  and the next session's brief tells it to take its own baseline. The script takes
+  `--takeover-baseline`, `--context` and `--coordinator`, prints both roles' limits and this session's
+  point, and checks each ceiling is above its after-takeover figure. Its JSON replaces the two
+  top-level `successor_*` fields with a `handoff` object. `successor_at_context_tokens` is deprecated:
+  still read, as `successor_after_takeover_tokens`, with a "!" note in the report. Before, a fresh
+  coordinator spent 184,000 to 208,000 tokens on its opening reads, so a 250,000 line counted from zero
+  left it 40,000 to 65,000 tokens of work, and one review round needed seven sessions. The README
+  has a new section, "When to hand off", with both roles' limits.
+
 - carry-on: a hard ceiling, `successor_hard_ceiling_tokens` (config; default 400,000, the
   orchestrator's key and default). Past it, the skill recommends handing off mid-item at the next
   still point instead of waiting for the item to finish; the block says "handoff: context" and names
