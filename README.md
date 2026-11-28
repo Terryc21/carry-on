@@ -59,7 +59,10 @@ It never commits, pushes, archives, deletes or discards anything. Those stay que
 ## When to hand off
 
 Every reply re-reads the whole conversation, so a session costs more per reply the longer it runs.
-carry-on recommends a handoff at a set size, counted so that taking over does not use up the budget.
+Whenever you run carry-on or ask it whether to hand off, it measures the session and recommends a
+handoff past a set size, counted so that taking over does not use up the budget. It does not watch
+the session between runs: a long session that never runs it can grow past both limits below. If you
+coordinate many sessions, re-measure the coordinator itself at each item boundary.
 
 **The baseline.** A new session first reads what it was handed: the brief, the newest continuation
 block, the files they name. Its baseline is its first context reading (`get_usage`, in Claude Code's
@@ -73,7 +76,7 @@ says so. It never estimates one.
 | Session | Hand off at the next item boundary past | Hand off mid-item past (absolute) |
 |---|---|---|
 | A plain session or a side session | baseline + 250,000 tokens (`successor_after_takeover_tokens`) | 650,000 tokens (`successor_hard_ceiling_tokens`) |
-| An [orchestrator](https://github.com/Terryc21/Orchestrator) coordinator | baseline + 500,000 tokens (`coordinator_successor_after_takeover_tokens`) | 850,000 tokens (`coordinator_successor_hard_ceiling_tokens`) |
+| A coordinator session that runs other sessions | baseline + 500,000 tokens (`coordinator_successor_after_takeover_tokens`) | 850,000 tokens (`coordinator_successor_hard_ceiling_tokens`) |
 
 The first limit is measured from the baseline, so the work a session does is what counts. The second
 is a fixed total, so a session that took a lot to take over still stops at the same size. Past the
@@ -104,8 +107,9 @@ git clone https://github.com/Terryc21/carry-on.git
 ln -s "$PWD/carry-on/skills/carry-on" ~/.claude/skills/carry-on
 ```
 
-Then add a config to each project (next section). Python 3.9 or later and git are the only
-requirements.
+Then add a config to each project (next section). It needs macOS or Linux, Python 3.9 or later, and
+git. The script reads running processes with `ps`, and the skill's save-a-copy steps use `tar`,
+`shasum` and `lsof` (or `/proc` on Linux). Windows has not been tested.
 
 It runs in any Claude Code session: the terminal, an IDE extension, or the desktop app. A few steps
 use the desktop app's session tools (starting the next session from a card, detaching it, marking the
@@ -126,9 +130,9 @@ names walking up from the current directory. Relative paths resolve against the 
 | `main_branch`, `remote` | no | Default `main`, `origin`. |
 | `agent_name`, `human_name`, `reviewer_names` | no | Names as they appear in your review status file's "Next owner" lines. |
 | `session_title_pattern` | no | For example `"MyApp {number}{letter}"`. |
-| `successor_after_takeover_tokens` | no | Work, in tokens, a session may do after its takeover baseline before the skill recommends handing off at the next item boundary. The baseline is the session's first context reading after it has read what its brief or handoff note said to read first. Default 250,000, the same key and default as the orchestrator's. |
+| `successor_after_takeover_tokens` | no | Work, in tokens, a session may do after its takeover baseline before the skill recommends handing off at the next item boundary. The baseline is the session's first context reading after it has read what its brief or handoff note said to read first. Default 250,000. |
 | `successor_hard_ceiling_tokens` | no | Total context size past which the skill recommends handing off mid-item, at the next still point, without waiting for the item to finish. Absolute, not counted from the baseline; the session hands off at whichever point comes first. Default 650,000; it must be above `successor_after_takeover_tokens`. |
-| `coordinator_successor_after_takeover_tokens`, `coordinator_successor_hard_ceiling_tokens` | no | The same two limits for an orchestrator coordinator (the script's `--coordinator`). Defaults 500,000 and 850,000. They never fall back to the keys above. |
+| `coordinator_successor_after_takeover_tokens`, `coordinator_successor_hard_ceiling_tokens` | no | The same two limits for a coordinator session, one that runs other sessions (the script's `--coordinator`). Defaults 500,000 and 850,000. They never fall back to the keys above. |
 | `successor_at_context_tokens` | no | Deprecated (11/25/2026). Still read, as `successor_after_takeover_tokens`, when that key is absent; the report says so. Rename it. |
 | `plan_glob` | no | The newest matching file is "the plan". |
 | `continuation_file`, `continuation_lint` | no | The handoff note file, and a command (list of strings) that lints it. |
@@ -185,12 +189,6 @@ a measured 0 is a leftover), the ledger backup baseline, and review-status parsi
 - How long transcripts stay on disk. They outlive archiving but not deletion, and old ones are
   removed eventually, so anything needed for long belongs in a file the handoff block lists.
 
-## Also in this repository
-
-- [orchestrator](skills/orchestrator/README.md) (provisional): coordinates a batch of ledger rows across
-  fresh side sessions, re-measures each result before recording it, and brings every decision to you in
-  one session. It uses carry-on for its own handoffs and archive checks.
-
 ## More Claude Code skills
 
 Other skills from the same author, each in its own repository.
@@ -206,8 +204,8 @@ Other skills from the same author, each in its own repository.
   with file and line citations and ranked actions.
 
 **Finding bugs in Swift and SwiftUI apps**
-- [radar-suite](https://github.com/Terryc21/radar-suite): five audit skills and a capstone grade,
-  run as one pipeline, that find bugs before your users do.
+- [radar-suite](https://github.com/Terryc21/radar-suite): two maintained audit skills, one for code
+  that breaks only on aged data and one for SwiftUI screen review.
 - [workflow-audit](https://github.com/Terryc21/workflow-audit): traces SwiftUI user flows for dead
   ends, broken promises and miswired data.
 - [bug-prospector](https://github.com/Terryc21/bug-prospector): looks for the bugs that

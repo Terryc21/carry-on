@@ -212,7 +212,7 @@ class ConfigValidationTests(unittest.TestCase):
                 repo.close()
 
     def test_the_hand_off_limits_are_reported(self):
-        """Cost rule R2 as revised 11/25/2026: both roles' limits in use, the defaults when the config has none."""
+        """Both roles' hand-off limits in use, the defaults when the config has none."""
         for extra, worker, coordinator in (
                 ({}, (250_000, 650_000), (500_000, 850_000)),
                 (dict(successor_after_takeover_tokens=180_000, successor_hard_ceiling_tokens=300_000,

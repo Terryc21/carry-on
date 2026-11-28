@@ -70,7 +70,7 @@ DEFAULT_NOISE = r"(^|/)(build|DerivedData|\.build|node_modules|\.claude|dist|\.v
 DEFAULT_EXECS = ["xcodebuild", "xctest", "simctl", "devicectl", "xcresulttool", "pytest", "unittest", "jest", "vitest",
                  "gradle", "cargo"]
 DEFAULT_AREA_DEPTH2 = ["Sources", "Tests", "src", "lib", "tests", "app", "packages"]
-# Hand-off limits (cost rule R2, adopted 11/20/2026; measured from a takeover baseline since 11/25/2026).
+# Hand-off limits, measured from a takeover baseline.
 # A session's baseline is its first get_usage reading after it has read what its brief or continuation
 # says to read first. It hands off at an item boundary once its work since then passes the
 # "after takeover" figure, and mid-item past the absolute hard ceiling, whichever comes first. The
@@ -143,7 +143,7 @@ def handoff_limits(d):
 
 
 def handoff_point(limit, baseline=None, context=None):
-    """Where a session hands off, by cost rule R2 as revised 11/25/2026: at an item boundary once its
+    """Where a session hands off: at an item boundary once its
     context reaches baseline + after_takeover, mid-item at the hard ceiling, whichever comes first.
     Without a baseline the point is not computed (never estimated). With a context reading too, says
     which side of each line the session is on."""

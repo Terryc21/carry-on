@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (11/28/2026)
+
+First public release.
+
+- The repository holds carry-on only. An early, provisional copy of an orchestrator skill that lived
+  here (`skills/orchestrator/` and its tests) is removed; it is maintained in its own repository now.
+  Its earlier changes stay in this repository's git history.
+- README: platforms are stated (macOS or Linux), the hand-off limits are said to be checked when the
+  skill runs or is asked, not continuously, and the link to the unpublished orchestrator is removed.
+- SKILL.md: the archive and "get something back" procedures moved to `references/archive.md` and
+  `references/get-back.md`, loaded when those steps run; internal rule labels are replaced by the
+  reasons they stood for.
 
 - carry-on: hand-off limits are counted from a **takeover baseline** (the user's decision, 11/25/2026).
   A session's baseline is its first `get_usage` reading after it has read what its brief or handoff
@@ -31,11 +42,11 @@
   conclusions only, so a successor could retry a path its predecessor had already closed, most of
   all when a long hunt handed off mid-item.
 - carry-on: hand off past `successor_at_context_tokens` (config; default 250,000, the orchestrator's
-  key and default), at the next item boundary (cost rule R2). The skill measures this session with
-  `get_usage` and writes its context size and the week's "all models" use and reset (R9) in the
+  key and default), at the next item boundary, since every reply re-reads the whole conversation. The skill measures this session with
+  `get_usage` and writes its context size and the week's "all models" use and reset in the
   block's new measured line; the script validates the key and prints the value in use. A ready
   review round whose item's target release moved is named with both targets and offered for holding
-  or retiring (R5); the skill never retires a round itself. Before, a session could run to 500,000
+  or retiring; the skill never retires a round itself. Before, a session could run to 500,000
   tokens or more with nothing suggesting a handoff, and a round could sit ready for an item already
   moved to a later release.
 - carry-on: the RUNNING list finds a test run whose launcher option takes a value before the
@@ -45,29 +56,6 @@
 - carry-on: check (c) says how a new file counts as saved: the recipe's two counts match, or it sits
   under a folder the "left out" line names.
 
-- orchestrator: a README of its own (`skills/orchestrator/README.md`), linked from the main README's new
-  "Also in this repository" section.
-- orchestrator: the shared Never list now matches how approvals work. Commit, push or merge, a
-  release-blocking row's status change, and archiving are allowed only on the user's own quoted word
-  naming that change, row or session (archiving also needs the session's work saved outside its
-  worktree); tag, deploy, secrets and remote config stay absolute. New: never delete or discard a
-  worktree, branch, stash or file the session did not create unless the user names it. Before, the list
-  read as absolute, so in the second run (11/21/2026) every landing, close and archive the user
-  approved broke its letter, and deleting another session's leftovers was not covered at all.
-- orchestrator: everything reaches the user in the coordinator's session, as option cards. Side
-  sessions no longer ask the user directly: they send the coordinator their question with its options
-  and recommendation, and it asks the user and relays the answer word for word. The coordinator is now
-  the session that sends reviewer rounds: it asks the review skill's own send question with the
-  recomputed fingerprint and, after the user's own click there, runs that skill's authorize and send
-  steps (the shared Never list keeps "send to a reviewer" for side sessions, with this one coordinator
-  exception). Only what cannot be done in the coordinator's session (a device step, a question a side
-  session asked anyway) goes in a "Waiting for you in other sessions" block at the top of the reply,
-  each with a card. The morning file gains a section 0 for open questions. Before, a send question
-  sat open in a side session for hours while the coordinator reported it as "whenever you like", and
-  each answer meant leaving the coordinator's session (second run, 11/21/2026). Every relayed card
-  also offers "Discuss in <session>" for when the user wants the side session's full context: ordinary
-  decisions may be answered there (the side session reports the exact words), but a reviewer send is
-  only discussed there and still approved in the coordinator, so one session alone sends.
 - Step 3's saved copy no longer drops new files silently. The untracked list now comes from
   `session_inventory.py --untracked-list`, which filters with the project's `untracked_noise_regex`
   (the same pattern as the report) and prints a "left out" line naming each skipped folder; `--keep`
