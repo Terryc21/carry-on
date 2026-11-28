@@ -1,5 +1,7 @@
 # carry-on
 
+![Version](https://img.shields.io/github/v/tag/Terryc21/carry-on?label=version&cacheSeconds=3600) ![Last commit](https://img.shields.io/github/last-commit/Terryc21/carry-on?cacheSeconds=3600) ![Stars](https://img.shields.io/github/stars/Terryc21/carry-on?style=flat&cacheSeconds=3600) ![Issues](https://img.shields.io/github/issues/Terryc21/carry-on?cacheSeconds=3600) ![License](https://img.shields.io/github/license/Terryc21/carry-on?cacheSeconds=3600) ![Claude Code Skill](https://img.shields.io/badge/Claude%20Code-Skill-blueviolet)
+
 A Claude Code skill for handing a coding session off without leaving work behind.
 
 When a session closes with work still open, that work ends up where nobody looks: uncommitted files
@@ -226,3 +228,5 @@ Other skills from the same author, each in its own repository.
 ## Licence
 
 Apache 2.0. See [LICENSE](LICENSE).
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/stuffolio)
