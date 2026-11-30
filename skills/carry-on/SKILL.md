@@ -93,9 +93,12 @@ would otherwise lose.
 about 184,000 to 208,000 tokens just after taking over, so a 250,000 line counted from zero left them
 40,000 to 65,000 tokens of real work, and one review round needed seven sessions. *Why the hard
 ceiling stays absolute:* every call re-reads the whole context, so each reply costs more as a session
-grows; in one measured week, 57% of input tokens were re-read by sessions already past 400,000. The
-coordinator ceiling of 850,000 leaves room to write the handoff before auto-compaction at 97% of a
-1,000,000-token window. Whether quality drops in very long sessions is not established.
+grows; in one measured week, 57% of input tokens were re-read by sessions already past 400,000.
+Neither limit keeps a session clear of auto-compaction: the app has compacted sessions at 205,000
+to 702,000 tokens of a 1,000,000-token window (28 compactions in 21 sessions, 11/27-30/2026), not at
+the 97% `get_usage` reports. Plan for a compaction at any point past about 200,000: keep the state a
+successor needs on disk, and a compacted session hands off. Whether quality drops in very long
+sessions is not established.
 
 **An older config** that still has `successor_at_context_tokens` keeps working: its value is read as
 `successor_after_takeover_tokens` (now counted from the baseline), and the report says so in a "!"
