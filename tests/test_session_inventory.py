@@ -269,6 +269,38 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertEqual(si.handoff_point(coordinator, baseline=208_249)["hand_off_at"], 708_249)
         self.assertEqual(si.handoff_point(coordinator, baseline=400_000)["hand_off_at"], 850_000)
 
+    def test_break_even_is_takeover_over_the_per_reply_saving(self):
+        """Advice only: a fresh session pays back its takeover after takeover / (context - takeover)
+        replies; the takeover is this session's own baseline, never a guess."""
+        b = si.break_even(baseline=173_697, context=334_053)
+        self.assertEqual(b["replies_to_pay_back"], 1.1)
+        b = si.break_even(baseline=200_000, context=250_000, replies_left=3)
+        self.assertEqual((b["replies_to_pay_back"], b["saving_with_replies_left"]), (4.0, -50_000))
+        b = si.break_even(baseline=200_000, context=250_000, replies_left=5)
+        self.assertEqual(b["saving_with_replies_left"], 50_000)
+        for kw in (dict(context=300_000), dict(baseline=200_000), dict(baseline=200_000, context=180_000)):
+            self.assertIsNone(si.break_even(**kw)["replies_to_pay_back"], kw)
+
+    def test_the_cli_reports_break_even_as_advice(self):
+        repo = Repo()
+        try:
+            h = repo.cli("--no-gate", "--takeover-baseline", "200000", "--context", "250000",
+                         "--replies-left", "3").stdout
+            self.assertIn("starting fresh pays back after about 4 replies. Advice only: the hand-off "
+                          "points decide", h)
+            self.assertIn("cached re-reads may count for less against usage limits (not measured)", h)
+            self.assertIn("with about 3 replies left: starting fresh costs about 50,000 more tokens", h)
+            h = repo.cli("--no-gate", "--takeover-baseline", "200000", "--context", "190000").stdout
+            self.assertIn("break-even: none yet", h)
+            h = repo.cli("--no-gate", "--context", "250000").stdout
+            self.assertNotIn("break-even", h)  # no baseline: nothing estimated
+            r = json.loads(repo.cli("--json", "--no-gate", "--takeover-baseline", "200000", "--context",
+                                    "300000").stdout)["handoff"]
+            self.assertEqual(r["break_even"]["replies_to_pay_back"], 2.0)
+            self.assertEqual(repo.cli("--no-gate", "--replies-left", "-1").returncode, 2)
+        finally:
+            repo.close()
+
     def test_the_cli_computes_this_sessions_point(self):
         repo = Repo()
         try:

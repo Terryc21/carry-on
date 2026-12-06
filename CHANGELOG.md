@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The report gives a **break-even line**, advice only (12/06/2026, the user's request in the
+  Orchestrator 1.0.2 work): with `--takeover-baseline` and `--context`, how many replies a fresh
+  session needs to pay back its takeover (takeover / (context - takeover), the takeover taken from
+  this session's own baseline); with `--replies-left N`, what starting fresh would save or cost. It
+  names its limits (context growth left out; cached re-reads not measured) and never moves the
+  hand-off points. In `--json` as `handoff.break_even`.
+
 ## 0.2.0 (11/28/2026)
 
 First public release.
