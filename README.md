@@ -206,8 +206,8 @@ Other skills from the same author, each in its own repository.
   with file and line citations and ranked actions.
 
 **Finding bugs in Swift and SwiftUI apps**
-- [radar-suite](https://github.com/Terryc21/radar-suite): two maintained audit skills, one for code
-  that breaks only on aged data and one for SwiftUI screen review.
+- [time-bomb](https://github.com/Terryc21/time-bomb): finds code that breaks only on aged data.
+- [ui-enhancer](https://github.com/Terryc21/ui-enhancer): a screen-by-screen SwiftUI review.
 - [workflow-audit](https://github.com/Terryc21/workflow-audit): traces SwiftUI user flows for dead
   ends, broken promises and miswired data.
 - [bug-prospector](https://github.com/Terryc21/bug-prospector): looks for the bugs that
