@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (12/07/2026)
 
+- The hand-off limits no longer claim to keep a session clear of auto-compaction (11/30/2026).
+  SKILL.md said the coordinator ceiling of 850,000 left room to write the handoff before compaction
+  at 97% of a 1,000,000-token window. Measured, the app compacted 21 sessions (28 compactions,
+  11/27-30/2026) at 205,000 to 702,000 tokens, not at the 97% `get_usage` reports. No limit or
+  behavior in the script changes; the text now says neither limit prevents a compaction, to plan for
+  one at any point past about 200,000, to keep the state a successor needs on disk, and that a
+  compacted session hands off. Before, a session planned to hand off at 650,000 or 850,000 and could
+  be compacted first, losing detail with no handoff block.
 - The report gives a **break-even line**, advice only (12/06/2026, the user's request in the
   Crew Chief 1.0.2 work): with `--takeover-baseline` and `--context`, how many replies a fresh
   session needs to pay back its takeover (takeover / (context - takeover), the takeover taken from
