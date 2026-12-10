@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **The break-even line counts what a hand-off really costs** (12/10/2026). It used to price a
+  fresh session's takeover at one reply at this session's baseline and leave out the hand-off
+  itself, so at context 500,000 with a baseline of 225,000 it said a fresh session pays back after
+  about 0.8 replies. Measured over one week of coordinator transcripts (12/03 to 12/10/2026): a
+  successor's takeover, up to its first baseline reading, took 8 to 16 steps and 6 to 13 times its
+  baseline in tokens (9 successors); the outgoing session's hand-off took 18 to 28 steps at full
+  context, 11.4M to 18.0M tokens (5 sessions). The line now counts 10 times the baseline for the
+  takeover plus 25 steps at the current context for the hand-off, names both parts, and says the
+  same case pays back after about 54 replies. `--json` adds `takeover`, `handoff_writing` and
+  `cost` to `handoff.break_even`. Still advice only: the hand-off points and their defaults are
+  unchanged. Before, the hand-off card made a late hand-off look free; after, it shows the trade.
+  Token cost: none directly (advice text).
+
 ## 0.2.1 (12/07/2026)
 
 - The hand-off limits no longer claim to keep a session clear of auto-compaction (11/30/2026).
