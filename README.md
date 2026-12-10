@@ -90,6 +90,14 @@ the app compacts the conversation at 97% of a 1,000,000-token window.
 For example, a session that takes over at 185,000 tokens hands off at an item boundary past 435,000.
 One that takes over at 450,000 hands off at 650,000, because the ceiling comes first.
 
+**What a handoff costs.** The report also prices the trade of starting fresh, so a late handoff does not
+look free. It counts the successor's takeover at about 10 times its baseline in tokens, plus the outgoing
+handoff at about 25 steps at the current context, and names both parts. Both figures come from a week of
+coordinator sessions (12/03 to 12/10/2026): takeovers took 6 to 13 times the baseline, and handoffs took 18
+to 28 steps at full context. For a session at 500,000 tokens with a baseline of 225,000, starting fresh pays
+back after about 54 replies. This is advice only: the handoff points and their defaults above are unchanged.
+With `--json`, `handoff.break_even` also carries `takeover`, `handoff_writing` and `cost`.
+
 Pass the readings to the script and its report works out the point:
 
 ```bash
