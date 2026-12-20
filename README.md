@@ -237,7 +237,7 @@ Other skills from the same author, each in its own repository.
 
 Apache 2.0. See [LICENSE](LICENSE).
 
-Terry Nyberg, [Coffee & Code LLC](https://stuffolio.app/). If carry-on has kept a session's work from
+Terry Nyberg, [Dark Roast Coding LLC](https://darkroastcoding.com/). If carry-on has kept a session's work from
 slipping through a handoff, [a coffee](https://buymeacoffee.com/stuffolio) is appreciated. Issue
 reports about what worked or didn't are more useful.
 
